@@ -27,7 +27,7 @@ var Antrean = {
     return p.then(function (r) { x.idk = r.id; x.isi = null; return s.simpan(x); }).then(function () {
       if (x.lapor) { x.lapor = false; API.panggil('lap.gagal', { id: x.idk, jumlah: x.foto.filter(function (f) { return f.st !== 'ok'; }).length }, { diam: true, netral: true }).catch(function () { }); }
       return x.foto.reduce(function (pr, f, i) { return pr.then(function () { return f.st === 'ok' ? null : s._foto(x, f, i); }); }, Promise.resolve());
-    }).then(function () { return s.buang(x.cid); }).then(function () { Data.setelahTulis(); Sesi.segarkan(true); if (x.foto.length) roti('Laporan dan ' + x.foto.length + ' foto sudah tersimpan di Drive.', 'ok'); if (Router.kini && /^(daftar|beranda|pratinjau)$/.test(Router.kini.id)) Router.segarkanDiam(); });
+    }).then(function () { return s.buang(x.cid); }).then(function () { Data.setelahTulis(); Sesi.segarkan(true); if (x.foto.length && Layar.cid !== x.cid) roti('Laporan dan ' + x.foto.length + ' foto sudah tersimpan di Drive.', 'ok'); if (Router.kini && /^(daftar|beranda|pratinjau)$/.test(Router.kini.id)) Router.segarkanDiam(); });
   },
   _foto: function (x, f, i) {
     var s = this, d = f.data.split(',')[1], n = Math.ceil(d.length / this.POTONG), urutan = (x.mulaiUrut || 0) + i + 1; f.st = 'unggah'; f.p = f.p || 1; s.kabar();

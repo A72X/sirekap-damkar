@@ -3,7 +3,7 @@
    sesi, penyimpanan offline (IndexedDB), gambar, dan router instan.
    ========================================================================== */
 'use strict';
-var VERSI = '3.0.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
+var VERSI = '3.1.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
 /* ------------------------------------------------------------ utilitas */
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -43,6 +43,41 @@ function lembar(o) {
   if (o.ubah) w.addEventListener('change', function (e) { o.ubah(e, api); }); if (o.ketik) w.addEventListener('input', function (e) { o.ketik(e, api); });
   document.addEventListener('keydown', tek); document.body.appendChild(w); document.body.style.overflow = 'hidden'; document.body.classList.add('ada-lembar'); if (o.siap) o.siap(api); var f = o.fokus !== false && matchMedia('(min-width:1024px)').matches ? $('.badan input,.badan select,.badan textarea', w) : null; (f || $('[data-tutup]', w)).focus({ preventScroll: true }); return api;
 }
+/** Layar penuh yang menutup seluruh aplikasi selama mengunggah: tidak ada yang bisa diklik dua kali.
+    Selalu ada jalan keluar bila sinyal putus atau server lama menjawab; laporan tetap aman di HP. */
+var Layar = {
+  el: null, kunci: false, hash: '', cid: '',
+  buka: function (o) {
+    if (!this.el) { var w = this.el = document.createElement('div'); w.className = 'layar'; w.setAttribute('role', 'alertdialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'layar-j'); w.tabIndex = -1; w.innerHTML = '<div class="layar-i"><div class="layar-c"><svg viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="80" r="70"/><circle class="mj" cx="80" cy="80" r="70" transform="rotate(-90 80 80)"/></svg><div class="layar-a"></div></div><h2 id="layar-j"></h2><p class="layar-k" role="status"></p><div class="layar-f"></div><div class="layar-t"></div></div>';
+      w.addEventListener('click', function (e) { var b = e.target.closest('[data-l]'); if (b && Layar.o.tombol[b.dataset.l]) Layar.o.tombol[b.dataset.l].fn(); });
+      w.addEventListener('keydown', function (e) { if (e.key !== 'Tab') return; var t = $$('button', w); e.preventDefault(); if (t.length) t[(t.indexOf(document.activeElement) + (e.shiftKey ? t.length - 1 : 1)) % t.length].focus(); });
+      $$('.lembar').forEach(function (x) { x.remove(); }); document.body.appendChild(w); $('#app').inert = true; document.body.style.overflow = 'hidden'; this.hash = location.hash; this.kunci = true; w.focus({ preventScroll: true }); }
+    this.isi(o); return this;
+  },
+  /** o: {persen: 0-100 atau null (berputar), judul, ket, jenis: ''|ok|jeda|err, foto:[{kecil,st}], tombol:[{t,i,k,fn}]} */
+  isi: function (o) {
+    if (!this.el) return; this.o = o; var w = this.el, p = o.persen, k = 2 * Math.PI * 70, m = $('.mj', w); w.className = 'layar ' + (o.jenis || '') + (p == null && !o.jenis ? ' putar' : ''); m.style.strokeDasharray = (p == null ? k * .28 : k * Math.min(100, p) / 100) + ' ' + k;
+    $('.layar-a', w).innerHTML = o.jenis === 'ok' ? ik('check') : o.jenis === 'jeda' ? ik('cloud_off') : o.jenis === 'err' ? ik('warning') : p == null ? ik('cloud_upload') : '<b>' + Math.round(p) + '<small>%</small></b>'; $('#layar-j').textContent = o.judul; $('.layar-k', w).textContent = o.ket || '';
+    var f = (o.foto || []).map(function (x) { return '<i class="' + x.st + '"><img alt="" src="' + x.kecil + '"></i>'; }).join(''), e = $('.layar-f', w); if (e._h !== f) { e.innerHTML = e._h = f; }
+    var t = (o.tombol || []).map(function (x, i) { return '<button class="btn ' + (x.k || '') + '" data-l="' + i + '">' + (x.i ? ik(x.i) : '') + esc(x.t) + '</button>'; }).join(''), g = $('.layar-t', w); if (g._h !== t) { g.innerHTML = g._h = t; if (t) $('button', g).focus({ preventScroll: true }); }
+  },
+  tutup: function () { if (!this.el) return; this.el.remove(); this.el = null; this.kunci = false; this.cid = ''; $('#app').inert = false; if (!$('.lembar')) document.body.style.overflow = ''; clearTimeout(this.lama); document.removeEventListener('antrean', this.dengar); },
+  /** Ikuti satu laporan di antrean sampai selesai. selesai(x) mengembalikan tombol untuk layar berhasil. */
+  ikuti: function (x, selesai, perbaiki) {
+    var s = this, n = x.foto.length, lama = false, tanda = ''; this.buka({ persen: 0, judul: 'Mengirim laporan', ket: 'Jangan tutup aplikasi dulu.', foto: x.foto }); this.cid = x.cid;
+    var gambar = function () {
+      if (!s.el || s.cid !== x.cid) return; var ok = x.foto.filter(function (f) { return f.st === 'ok'; }).length, ada = Antrean.isi.indexOf(x) > -1, foto = x.foto.map(function (f) { return { kecil: f.kecil, st: f.st }; });
+      if (!ada) { clearTimeout(s.lama); document.removeEventListener('antrean', s.dengar); return s.isi({ jenis: 'ok', persen: 100, judul: 'Laporan tersimpan', ket: n ? n + ' foto masuk ke folder ' + Sesi.me.nama + ' di Google Drive.' : 'Masuk ke folder ' + Sesi.me.nama + '.', foto: foto, tombol: selesai(x) }); }
+      if (x.st === 'tolak') return s.isi({ jenis: 'err', persen: 100, judul: 'Laporan ditolak server', ket: x.galat, foto: foto, tombol: [{ t: 'Perbaiki', i: 'edit', k: 'putih', fn: function () { s.tutup(); perbaiki(x); } }] });
+      var persen = (x.isi ? 0 : 6) + (n ? 94 * x.foto.reduce(function (a, f) { return a + (f.st === 'ok' ? 100 : f.st === 'unggah' ? f.p || 0 : 0); }, 0) / n / 100 : x.isi ? 40 : 94), putus = navigator.onLine === false || API.putus || (x.coba && x.st === 'antri');
+      if (putus) return s.isi({ jenis: 'jeda', persen: persen, judul: navigator.onLine === false || API.putus ? 'Sinyal terputus' : 'Belum terkirim', ket: (navigator.onLine === false || API.putus || !x.galat ? '' : x.galat + ' ') + (n - ok ? n - ok + ' foto lagi. ' : '') + 'Laporan aman di HP ini dan dikirim lagi otomatis.', foto: foto, tombol: [{ t: 'Coba lagi', i: 'refresh', k: 'putih', fn: function () { Antrean.ulangi(x.cid); } }, { t: 'Tutup, kirim nanti', k: 'tembus', fn: function () { s.tutup(); } }] });
+      var t2 = ok + '|' + Math.round(persen); if (t2 !== tanda) { tanda = t2; lama = false; clearTimeout(s.lama); s.lama = setTimeout(function () { lama = true; gambar(); }, 20000); }
+      s.isi({ persen: persen, judul: x.isi ? 'Mengirim laporan' : 'Mengunggah foto ' + Math.min(ok + 1, n) + ' dari ' + n, ket: lama ? 'Server agak lama menjawab. Boleh ditinggal, laporan tetap dikirim.' : 'Mohon tunggu, jangan tutup aplikasi dulu.', foto: foto, tombol: lama ? [{ t: 'Lanjutkan di latar', k: 'tembus', fn: function () { s.tutup(); } }] : [] });
+    };
+    document.removeEventListener('antrean', this.dengar); this.dengar = gambar; document.addEventListener('antrean', gambar); gambar();
+  }
+};
+['online', 'offline'].forEach(function (n) { window.addEventListener(n, function () { if (Layar.cid && Layar.dengar) Layar.dengar(); }); });
 function tanya(judul, isi, ya, k) { return new Promise(function (ok) { var j = false; lembar({ judul: judul, isi: '<p>' + isi + '</p>', saatTutup: function () { ok(j); }, tombol: [{ t: 'Batal' }, { t: ya || 'Ya', k: k || 'utama-b', fn: function () { j = true; } }] }); }); }
 function medan(o) {
   var a = 'name="' + o.n + '"' + (o.wajib ? ' required' : '') + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + (o.attr ? ' ' + o.attr : ''), v = o.v == null ? '' : o.v, h;
@@ -117,7 +152,7 @@ var Sesi = {
   boleh: function (menu) { var h = Halaman[menu]; if (!h) return false; if (h.bebas) return true; if (h.admin) return !!(this.me && this.me.role === 'ADMIN'); return !!(this.boot && this.boot.menu && this.boot.menu[h.menu || menu]); },
   hak: function (f, butuh) { var l = this.me && this.me.akses ? this.me.akses[f] : 'tidak'; return butuh === 'baca' ? l !== 'tidak' : l === 'crud'; },
   hapus: function () { simpanL('token', null); simpanL('boot_' + this.id, null); simpanL('data_' + this.id, null); simpanL('uid', null); API.token = ''; this.boot = this.me = null; this.id = ''; Data.bersih(); Shell.siap = false; },
-  berakhir: function (p) { if (!API.token) return; this.hapus(); roti(p || 'Sesi berakhir. Silakan masuk lagi.', 'err'); Router.ke('masuk'); },
+  berakhir: function (p) { if (!API.token) return; Layar.tutup(); this.hapus(); roti(p || 'Sesi berakhir. Silakan masuk lagi.', 'err'); Router.ke('masuk'); },
   keluar: function () { T('auth.keluar', { perangkat: perangkat() }, { diam: true, ulang: 0 }).catch(function () { }); this.hapus(); Gambar.bersih(); Router.ke('masuk'); }
 };
 
@@ -155,6 +190,7 @@ var Router = {
   ke: function (id, q) { var s = '#/' + id + (q && Object.keys(q).length ? '?' + new URLSearchParams(q) : ''); if (location.hash === s) this.tampil(); else location.hash = s; },
   mulai: function () { window.addEventListener('hashchange', function () { Router.tampil(); }); this.tampil(); },
   tampil: function () {
+    if (Layar.kunci) { if (location.hash !== Layar.hash) location.hash = Layar.hash; return; }   // tombol kembali tidak membatalkan unggahan
     var r = this.urai(), h; if (!API.token && r.id !== 'masuk') { this.sesudahMasuk = location.hash; location.replace('#/masuk'); return; } if (API.token && r.id === 'masuk') { location.replace('#/beranda'); return; }
     if (API.token && Sesi.me && Sesi.me.wajibGanti && r.id !== 'ganti-sandi') { location.replace('#/ganti-sandi'); return; } h = Halaman[r.id]; if (!h || (API.token && Sesi.boot && !Sesi.me.wajibGanti && !Sesi.boleh(r.id))) { if (r.id !== 'beranda') { if (h) roti('Menu ini tidak tersedia untuk peran Anda.', 'err'); location.replace('#/beranda'); } return; }
     $$('.lembar').forEach(function (x) { x.remove(); }); document.body.style.overflow = ''; document.body.classList.remove('ada-lembar'); if (this.kini) { this.gulir[this.kini.id] = scrollY; if (this.kini.h.pergi) this.kini.h.pergi(this.kini); }
