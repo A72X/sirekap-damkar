@@ -1,6 +1,6 @@
 /* ==========================================================================
    tambahan.js — animasi pemadam, tombol ke atas, filter rentang waktu,
-   pop up lonceng, bagikan laporan, dan lihat/unduh foto. (v3.3)
+   pop up lonceng, menu cepat, bagikan laporan, dan lihat/unduh foto. (v3.3, v3.4)
    ========================================================================== */
 
 /* ------------------------------------------------------------ animasi pemadam menyemprot api */
@@ -59,6 +59,25 @@ var Lonceng = {
   tutup: function () { if (!this.el) return; this.el.remove(); this.el = null; document.removeEventListener('keydown', this.tek); window.removeEventListener('hashchange', this.lepas); window.removeEventListener('resize', this.lepas); if (this.b && this.b.isConnected) { this.b.setAttribute('aria-expanded', 'false'); this.b.focus({ preventScroll: true }); } }
 };
 Umum.lonceng = function (b) { Lonceng.buka(b); };
+
+/* ------------------------------------------------------------ menu cepat: pop up dari tombol Menu di kanan bawah */
+var MenuCepat = {
+  el: null,
+  /* [hak menu, nama, ikon, alamat]. Yang tidak boleh dibuka peran ini tidak ditampilkan. */
+  UTAMA: [['beranda', 'Dashboard', 'dashboard', 'beranda'], ['input', 'Input Laporan', 'add_circle', 'input'], ['daftar', 'Daftar Laporan', 'folder_open', 'daftar'], ['pratinjau', 'Live Preview', 'pdf', 'pratinjau'], ['arsip', 'Arsip PDF', 'clock', 'arsip?t=arsip'], ['arsip', 'Centang SKP', 'check_circle', 'arsip?t=cek'], ['cetak-skp', 'Cetak SKP', 'print', 'cetak-skp'], ['anggota', 'Kelola Anggota', 'group', 'anggota'], ['statistik', 'Statistik', 'bar_chart', 'statistik'], ['peta', 'Peta Lokasi', 'map', 'peta'], ['log', 'Log Aktivitas', 'history', 'log'], ['akun', 'Akun Saya', 'person', 'akun']],
+  PENDEK: { dokumen: 'Surat', studio: 'Studio', rekrutmen: 'Rekrutmen', crm: 'CRM', pesan: 'WhatsApp' },
+  kini: function () { var k = Router.kini || {}; return k.id === 'arsip' ? 'arsip?t=' + (k.st.t || 'cek') : k.id; },
+  ubin: function (m) { var n = lencanaMenu(m[0]), a = this.kini() === m[3]; return '<a href="#/' + m[3] + '"' + (a ? ' class="aktif" aria-current="page"' : '') + '><span>' + ik(m[2]) + '</span><b>' + esc(m[1]) + '</b>' + (n ? '<i class="lencana">' + n + '</i>' : '') + '</a>'; },
+  buka: function (b) {
+    if (this.el || !Sesi.me) return; var s = this, me = Sesi.me, w = this.el = document.createElement('div'), relawan = me.role === 'RELAWAN', mod = MODUL.filter(function (m) { return Sesi.boleh(m[0]); }); this.b = b; w.className = 'mc';
+    w.innerHTML = '<i class="mc-l"></i><div class="mc-i" role="dialog" aria-modal="true" aria-label="Menu cepat" tabindex="-1"><header class="pola"><a href="#/akun">' + avatar(me) + '<span class="isi-penuh"><b>' + esc(me.nama) + '</b><small>' + esc(Sesi.boot.peran ? Sesi.boot.peran[me.role] : me.role) + ' • Pilih Menu Cepat</small></span></a><button class="tbl-ik" data-mc="tutup" aria-label="Tutup menu">' + ik('close') + '</button></header><nav class="mc-b" aria-label="Menu cepat"><div class="mc-g">' + this.UTAMA.filter(function (m) { return Sesi.boleh(m[0]) && !(relawan && m[3] === 'arsip?t=cek'); }).map(function (m) { return s.ubin(m); }).join('') + '</div>' + (mod.length ? '<h3>Modul tambahan</h3><div class="mc-g kcl">' + mod.map(function (m) { return s.ubin([m[0], s.PENDEK[m[0]] || m[1], m[2], m[0]]); }).join('') + '</div>' : '') + '</nav><footer>' + (Sesi.boleh('arsip') ? '<a class="btn hijau" href="#/arsip?t=skp">' + ik('bar_chart') + 'Portal SKP</a>' : '') + '<button class="btn merah-m" data-mc="keluar">' + ik('logout') + 'Keluar</button></footer></div>';
+    w.addEventListener('click', function (e) { var a = e.target.closest('a'), k = e.target.closest('[data-mc]'); if (a) { if (location.hash === a.getAttribute('href')) { e.preventDefault(); window.scrollTo(0, 0); } return s.tutup(); } if (k) { s.tutup(); if (k.dataset.mc === 'keluar') Umum.keluar(); return; } if (!e.target.closest('.mc-i')) s.tutup(); });
+    this.tek = function (e) { if (e.key === 'Escape') s.tutup(); }; this.lepas = function () { s.tutup(); }; document.addEventListener('keydown', this.tek); window.addEventListener('hashchange', this.lepas);
+    document.body.appendChild(w); Gambar.pasang(w); document.body.style.overflow = 'hidden'; $('#app').inert = true; if (b) { b.classList.add('aktif'); b.setAttribute('aria-expanded', 'true'); } $('.mc-i', w).focus({ preventScroll: true });
+  },
+  tutup: function () { if (!this.el) return; this.el.remove(); this.el = null; document.removeEventListener('keydown', this.tek); window.removeEventListener('hashchange', this.lepas); if (!Layar.kunci) $('#app').inert = false; if (!$('.lembar') && !Layar.kunci) document.body.style.overflow = ''; if (this.b && this.b.isConnected) { this.b.classList.remove('aktif'); this.b.setAttribute('aria-expanded', 'false'); this.b.focus({ preventScroll: true }); } }
+};
+Umum['menu-cepat'] = function (b) { MenuCepat.buka(b); };
 
 /* ------------------------------------------------------------ bagikan laporan ke anggota lain */
 function bolehBagi(r) { return Sesi.hak('laporan') && !r.bagi && (Sesi.me.penuh || r.uid === Sesi.id); }
