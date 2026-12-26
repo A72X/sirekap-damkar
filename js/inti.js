@@ -3,7 +3,7 @@
    sesi, penyimpanan offline (IndexedDB), gambar, dan router instan.
    ========================================================================== */
 'use strict';
-var VERSI = '3.5.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
+var VERSI = '3.6.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
 /* ------------------------------------------------------------ utilitas */
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -231,7 +231,7 @@ var Router = {
     var cx = new Proxy(c, { get: function (t, k) { return k === 'el' ? el : k === '_asli' ? t : t[k]; }, set: function (t, k, v) { if (k !== 'el' && !usang()) t[k] = v; return true; } });
     var tk = !diam && setTimeout(function () { if (!selesai && !usang()) { tuju.innerHTML = '<div class="hal rgk">' + Adegan.html('muat', 'Memuat data…') + '<div class="rangka" style="height:88px;margin-bottom:14px"></div><div class="rangka" style="height:180px;margin-bottom:14px"></div><div class="rangka" style="height:120px"></div></div>'; } }, 90);
     var pr; try { pr = Promise.resolve(c.h.render(cx)); } catch (e) { pr = Promise.reject(e); }
-    return pr.then(function () { selesai = true; clearTimeout(tk); if (usang()) return; c.el = el; var y = scrollY; tuju.classList.remove('dim'); tuju.replaceChildren(el); Gambar.pasang(el); if (c.h.siap) c.h.siap(c); if (diam) window.scrollTo(0, y); else window.scrollTo(0, Router.balik ? Router.gulir[c.id] || 0 : 0); Router.balik = false; document.dispatchEvent(new CustomEvent('halaman', { detail: c.id })); }, function (e) { selesai = true; clearTimeout(tk); if (usang()) return; tuju.classList.remove('dim'); if (e.code === 'AUTH_REQUIRED') return; if (!(e instanceof GalatApi)) console.error(e); tuju.innerHTML = '<div class="kartu kosong">' + ik(e.code === 'JARINGAN' ? 'wifi_off' : 'warning') + '<b>' + esc(e.message) + '</b><button class="btn utama-b" data-g="ulang">' + ik('refresh') + 'Coba lagi</button></div>'; });
+    return pr.then(function () { selesai = true; clearTimeout(tk); if (usang()) return; c.el = el; var y = scrollY; tuju.classList.remove('dim'); tuju.replaceChildren(el); Gambar.pasang(el); if (c.h.siap) c.h.siap(c); if (diam) window.scrollTo(0, y); else window.scrollTo(0, Router.balik ? Router.gulir[c.id] || 0 : 0); Router.balik = false; document.dispatchEvent(new CustomEvent('halaman', { detail: c.id })); }, function (e) { selesai = true; clearTimeout(tk); if (usang()) return; tuju.classList.remove('dim'); if (e.code === 'AUTH_REQUIRED') return; if (!(e instanceof GalatApi)) console.error(e); tuju.innerHTML = '<div class="kartu kosong">' + (e.code === 'JARINGAN' ? Adegan.html('ksg jeda') : ik('warning')) + '<b>' + esc(e.message) + '</b><button class="btn utama-b" data-g="ulang">' + ik('refresh') + 'Coba lagi</button></div>'; });
   },
   segarkanDiam: debounce(function () { var c = Router.kini; if (!c || c.h.penuh || c.tahan || $('.lembar') || (typeof c.h.tanpaSegar === 'function' ? c.h.tanpaSegar(c) : c.h.tanpaSegar)) return; var a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('#isi') && $('#isi').contains(a)) return; Router._gambar(c, true); }, 120),
   muatUlang: function () { var c = this.kini; if (!c) return Promise.resolve(); var i = $('#isi'); if (i) i.classList.add('dim'); return this._gambar(c, true); }
