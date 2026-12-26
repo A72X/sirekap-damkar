@@ -3,7 +3,7 @@
    sesi, penyimpanan offline (IndexedDB), gambar, dan router instan.
    ========================================================================== */
 'use strict';
-var VERSI = '3.6.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
+var VERSI = '3.7.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
 /* ------------------------------------------------------------ utilitas */
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -242,4 +242,4 @@ var niat = {}; ['pointerover', 'pointerdown', 'focusin'].forEach(function (ev) {
 /* satu pendengar untuk seluruh aplikasi: data-a = aksi halaman, data-g = aksi umum */
 document.addEventListener('click', function (e) { var g = e.target.closest('[data-g]'); if (g && Umum[g.dataset.g]) { e.preventDefault(); Umum[g.dataset.g](g, e); return; } var a = e.target.closest('[data-a]'), c = Router.kini; if (!a || !c || a.closest('.lembar') || !c.h.aksi || !c.h.aksi[a.dataset.a]) return; if (a.tagName !== 'A') e.preventDefault(); c.h.aksi[a.dataset.a](a, c, e); });
 document.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-a][tabindex]')) { e.preventDefault(); e.target.click(); } });
-var Umum = { ulang: function () { Router.kini && Router.tampil(); }, menu: function () { Shell.bukaMenu(); }, 'tutup-menu': function () { Shell.tutupMenu(); }, kembali: function () { if (Router.seq > 1 && history.length > 1) history.back(); else Router.ke('beranda'); }, sinkron: function () { Sinkron.jalan(); }, keluar: function () { tanya('Keluar dari aplikasi?', Antrean.n ? '<b>' + Antrean.n + ' laporan masih menunggu dikirim.</b> Laporan itu tetap tersimpan di HP ini dan dikirim setelah Anda masuk lagi.' : 'Data di HP ini akan dibersihkan.', 'Keluar').then(function (y) { if (y) Sesi.keluar(); }); } };
+var Umum = { ulang: function () { Router.kini && Router.tampil(); }, menu: function () { Shell.bukaMenu(); }, 'tutup-menu': function () { Shell.tutupMenu(); }, kembali: function () { if (Router.seq > 1 && history.length > 1) history.back(); else Router.ke('beranda'); }, sinkron: function () { Sinkron.jalan(); }, tema: function (b) { Tema.atur(b.dataset.t); }, 'tema-ganti': function () { Tema.atur(Tema.gelap() ? 'terang' : 'gelap'); roti('Mode ' + Tema.pilihan() + ' aktif di HP ini.', 'ok', { label: 'Ikuti HP', fn: function () { Tema.atur('oto'); roti('Tampilan mengikuti pengaturan HP.', 'ok'); } }); }, keluar: function () { tanya('Keluar dari aplikasi?', Antrean.n ? '<b>' + Antrean.n + ' laporan masih menunggu dikirim.</b> Laporan itu tetap tersimpan di HP ini dan dikirim setelah Anda masuk lagi.' : 'Data di HP ini akan dibersihkan.', 'Keluar').then(function (y) { if (y) Sesi.keluar(); }); } };
