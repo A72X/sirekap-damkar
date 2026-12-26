@@ -130,7 +130,7 @@ var GAS=(function(SpreadsheetApp,DriveApp,DocumentApp,SlidesApp,MimeType,Propert
    daftar kejadian notifikasi, dan sumber kontak CRM.
    TIDAK ada rahasia di berkas ini. Semua rahasia ada di Script Properties.
    ========================================================================== */
-var APP_VERSI = '3.8.1';
+var APP_VERSI = '3.8.2';
 var APP_NAMA = 'SIREKAP DAMKAR';
 var SESI_JAM = 72;                       // masa berlaku sesi; diperpanjang otomatis selama dipakai
 var HARI_PULIH = 30;                     // laporan terhapus bisa dipulihkan selama 30 hari
@@ -2620,7 +2620,7 @@ function migPilih_(tabs, kunci, paksa, terpakai) {
 }
 function migSel_(v, z) { return Object.prototype.toString.call(v) === '[object Date]' && v.getFullYear() > 1901 ? Utilities.formatDate(v, z, 'yyyy-MM-dd HH:mm:ss').replace(' 00:00:00', '') : dariSel_(v); }
 function migBaca_(pilih, kunci) {
-  var kosong = { sheet: null, rows: [], cocok: {}, asing: [], foto: [], folder: [], pdf: [] }; if (!pilih) return kosong; var peta = MIGRASI_PETA[kunci], sh = pilih.t.sh, awal = pilih.kepala + 2, n = pilih.t.baris - awal + 1, kepala = pilih.t.atas[pilih.kepala].map(String), h = kepala.map(normHeader_), idx = pilih.idx, cocok = {};
+  var kosong = { sheet: null, rows: [], cocok: {}, asing: [], foto: [], folder: [], pdf: [] }; if (!pilih) return kosong; var peta = MIGRASI_PETA[kunci], sh = pilih.t.sh, awal = pilih.kepala + 2, n = pilih.t.baris - awal + 1, kepala = (pilih.t.atas[pilih.kepala] || []).map(String), h = kepala.map(normHeader_), idx = pilih.idx, cocok = {};
   Object.keys(idx).forEach(function (k) { cocok[k] = kepala[idx[k]]; });
   var kf = [], kd = [], kp = [], pem = [];
   if (kunci === 'KEGIATAN') {
@@ -2652,7 +2652,7 @@ function migBaca_(pilih, kunci) {
       // dasar pengenal laporan sejak v3.0: hanya dari "kolom", supaya hasil migrasi v3.7 tetap dikenali
       o._dasar = ['id_lama', 'uraian', 'pemilik'].map(function (k) { var i = -1; peta.kolom[k].some(function (a) { i = h.indexOf(normHeader_(a)); return i > -1; }); return i > -1 ? dariSel_(r[i]) : undefined; });
     }
-    if (idx.berkas !== undefined) o._berkas = ambil(b, [idx.berkas]);
+    o._berkas = idx.berkas === undefined ? [] : ambil(b, [idx.berkas]);          // tab pilihan Admin bisa saja tidak punya kolom berkas
     hasil.rows.push(o);
   });
   return hasil;
@@ -2778,7 +2778,7 @@ function migrasi_(p, me, simulasi) {
     });
     /* Laporan yang orang, tanggal, dan judulnya sama dengan laporan dari sumber lain: mungkin kegiatan yang sama diinput di dua aplikasi. Admin yang memutuskan. */
     if (simulasi) { var nmU = namaUser_(); calon.forEach(function (x) { var a = (kembar[migKembar_(x[1].id_user, x[1].tanggal, x[1].jenis_kegiatan)] || []).filter(function (y) { return !milik[y.id_kegiatan]; }); if (a.length && h.kegiatan.mirip.length < 200) h.kegiatan.mirip.push({ id: x[0], nama: nmU[x[1].id_user] || '-', tgl: x[1].tanggal, judul: judulKg_(x[1]), foto: x[2], dibuat: x[1].dibuat, disini: a.slice(0, 5).map(function (y) { return { foto: y.jumlah_foto || 0, dibuat: y.dibuat }; }) }); }); }
-    Object.keys(fotoTab).forEach(function (k) { if (!dipakaiTab[k]) h.foto.yatim += fotoTab[k].length; });
+    if (S.FOTO.cocok.berkas !== undefined) Object.keys(fotoTab).forEach(function (k) { if (!dipakaiTab[k]) h.foto.yatim += fotoTab[k].length; });
 
     /* ---- arsip PDF */
     S.PDF.rows.forEach(function (r) { var k = idBaruLap[lower_(r.id_kegiatan)], t = migTanggal_(r.dibuat), w = migWaktu_(r.dibuat); if (rentang.ada && !k && !rentang.muat(t)) return; r._berkas.forEach(function (f) { daftarPdf(f, { k: k, uid: k ? k.id_user : cariTuan([r.pemilik]), tgl: t, nama: bersih_(r.nama, 120).replace(/\.pdf$/i, ''), dibuat: w, periode: bersih_(r.periode, 20) }); }); });
@@ -2804,10 +2804,12 @@ function migrasi_(p, me, simulasi) {
   if (rentang.ada && K.sheet && !(out.kegiatan.tambah + out.kegiatan.ada + out.kegiatan.dilewat)) c.push('Tidak ada laporan pada rentang tanggal itu.');
   if (out.kegiatan.dilewat) c.push(out.kegiatan.dilewat + ' laporan yang mirip tidak dipindahkan, sesuai pilihan Anda.');
   if (out.foto.aneh) c.push(out.foto.aneh + ' laporan punya isi kolom foto yang bukan tautan, contoh: "' + out.foto.contoh.join('", "') + '". Fotonya belum bisa diambil.');
+  if (S.FOTO.sheet && S.FOTO.cocok.berkas === undefined) c.push('Tab "' + S.FOTO.sheet + '" tidak punya kolom tautan foto yang terpisah, jadi diabaikan.' + (K.foto.length ? ' Foto sudah terbaca dari tab laporan. Pilih "Tidak ada" untuk Foto terpisah.' : ''));
+  if (S.PDF.sheet && S.PDF.cocok.berkas === undefined) c.push('Tab "' + S.PDF.sheet + '" tidak punya kolom berkas PDF, jadi tidak ada PDF yang bisa diambil dari sana. Laporan dan fotonya tetap bisa dipindahkan.');
   if (out.foto.yatim) c.push(out.foto.yatim + ' baris di tab foto tidak punya laporan, jadi tidak ikut.');
   if (K.sheet && !K.foto.length && !K.folder.length && !S.FOTO.sheet) c.push('Kolom foto tidak ditemukan di tab laporan, dan tidak ada tab foto.');
   if (U.rows.some(function (r) { return r._nipRusak; })) c.push('NIP di spreadsheet lama tersimpan sebagai angka sehingga digit terakhirnya sudah berubah. NIP itu dikosongkan, isi lagi di Kelola Anggota.');
-  if ((!S.PDF.sheet && tabs.some(function (t) { return /pdf/i.test(t.nama) && t.baris > 1; })) || (S.PDF.rows.length && !S.PDF.rows.some(function (r) { return r._berkas.length; }))) c.push('Aplikasi lama hanya mencatat riwayat PDF, berkas PDF-nya tidak pernah disimpan. PDF bisa dibuat lagi dari Live Preview karena laporan dan fotonya ikut pindah.');
+  if ((!S.PDF.sheet && tabs.some(function (t) { return /pdf/i.test(t.nama) && t.baris > 1; })) || (S.PDF.rows.length && S.PDF.cocok.berkas !== undefined && !S.PDF.rows.some(function (r) { return r._berkas.length; }))) c.push('Aplikasi lama hanya mencatat riwayat PDF, berkas PDF-nya tidak pernah disimpan. PDF bisa dibuat lagi dari Live Preview karena laporan dan fotonya ikut pindah.');
   if (simulasi) { out.akunGoogle = migAkun_(); out.users.akun = DB.all('USERS').map(function (u) { return [u.id_user, u.nama, u.username]; }); out.foto.cek = migCekAkses_(contohRuj); try { out.drive = { pakai: DriveApp.getStorageUsed(), batas: DriveApp.getStorageLimit() }; } catch (e) { } }
   out.ms = Date.now() - mulai; return out;
 }
