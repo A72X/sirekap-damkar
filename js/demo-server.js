@@ -127,7 +127,7 @@ var GAS=(function(SpreadsheetApp,DriveApp,DocumentApp,SlidesApp,MimeType,Propert
    daftar kejadian notifikasi, dan sumber kontak CRM.
    TIDAK ada rahasia di berkas ini. Semua rahasia ada di Script Properties.
    ========================================================================== */
-var APP_VERSI = '3.3.0';
+var APP_VERSI = '3.5.0';
 var APP_NAMA = 'SIREKAP DAMKAR';
 var SESI_JAM = 72;                       // masa berlaku sesi; diperpanjang otomatis selama dipakai
 var HARI_PULIH = 30;                     // laporan terhapus bisa dipulihkan selama 30 hari
@@ -150,6 +150,7 @@ var SCHEMA = {
   SKP_MONITORING: { pk: ['id_user', 'periode'], cols: ['id_user', 'periode', 'jumlah_kegiatan', 'target', 'status', 'id_pdf'], angka: ['jumlah_kegiatan', 'target'] },
   SKP_CEK: { pk: ['id_user', 'periode'], cols: ['id_user', 'periode', 'hari', 'catatan', 'catatan_tgl', 'diubah', 'oleh'] },
   SKP_LIBUR: { pk: 'tanggal', cols: ['tanggal', 'jenis', 'oleh'] },
+  BANNER: { pk: 'id', cols: ['id', 'judul', 'isi', 'warna', 'gambar_id', 'sasaran', 'daftar', 'mulai', 'selesai', 'aktif', 'dibuat', 'oleh'] },
   BAGIKAN: { pk: 'id', cols: ['id', 'id_kegiatan', 'id_dari', 'id_untuk', 'pesan', 'waktu', 'dibaca'] },
   NOTIFIKASI: { pk: 'id', cols: ['id', 'waktu', 'jenis', 'pesan', 'id_user_terkait', 'judul', 'tautan'] },
   LOGS: { pk: '', tahunan: true, tambahSaja: true, cols: ['waktu', 'id_user', 'nama', 'aksi', 'target', 'detail', 'perangkat'] },
@@ -232,6 +233,7 @@ var PENGATURAN_BAWAAN = [
   ['SKP_TTD_JABATAN', 'Kepala Bidang / Komandan Regu', 'Cetak SKP: jabatan penanda tangan', 0],
   ['SKP_TTD_NAMA', '', 'Cetak SKP: nama penanda tangan (kosong = titik-titik)', 0],
   ['SKP_TTD_NIP', '', 'Cetak SKP: NIP penanda tangan', 0],
+  ['FOTO_WAJIB', 'YA', 'Laporan baru wajib berisi minimal satu foto: YA atau TIDAK', 1],
   ['FOTO_MUTU', 'seimbang', 'Ukuran foto laporan: hemat, seimbang, atau tajam', 1],
   ['LOGO_V', '', 'Versi logo aplikasi (terisi otomatis)', 1],
   ['LOGO_FILE', '', 'ID berkas logo di Drive (terisi otomatis)', 0],
@@ -380,7 +382,7 @@ function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).se
 
 var _RUTE = null;
 function rute_() {
-  if (!_RUTE) _RUTE = Object.assign({}, ruteAuth_(), ruteLaporan_(), ruteBagikan_(), ruteArsip_(), ruteSkp_(), ruteAnggota_(), ruteAdmin_(),
+  if (!_RUTE) _RUTE = Object.assign({}, ruteAuth_(), ruteLaporan_(), ruteBagikan_(), ruteBanner_(), ruteArsip_(), ruteSkp_(), ruteAnggota_(), ruteAdmin_(),
     ruteNotifikasi_(), ruteCrm_(), ruteKuisioner_(), ruteRekrutmen_(), ruteDokumen_(), ruteStudio_(), ruteMigrasi_());
   return _RUTE;
 }
@@ -896,7 +898,7 @@ function apiBoot_(p, me) {
   var bagi = jumlahBagi_(me), menu = {}; FITUR.forEach(function (f) { if (me.akses[f.id] !== 'tidak') f.menu.forEach(function (m) { menu[m] = me.akses[f.id]; }); });
   return {
     me: me, menu: menu, set: set, versi: APP_VERSI, hari: hariIni_(), zona: { 'Asia/Jakarta': 'WIB', 'Asia/Makassar': 'WITA', 'Asia/Jayapura': 'WIT' }[zona_()] || '',
-    ringkas: ringkasDashboard_(me), notif: (me.akses.log !== 'tidak' ? jumlahBelumDibaca_(me) : 0) + bagi.baru, bagi: bagi.n, peran: PERAN,
+    ringkas: ringkasDashboard_(me), notif: (me.akses.log !== 'tidak' ? jumlahBelumDibaca_(me) : 0) + bagi.baru, bagi: bagi.n, banner: bannerSaya_(me), peran: PERAN,
     regu: daftarKoma_(setelan_('DAFTAR_REGU')), jenis: daftarKoma_(setelan_('JENIS_KEGIATAN')),
     kuis: me.akses.kuisioner !== 'tidak' ? kuisMenunggu_(me) : 0, ttd: ttdMenunggu_(me)
   };
@@ -1048,6 +1050,7 @@ function apiLapSimpan_(p, me) {
   var cid = bersih_(p.client_request_id, 60); if (!cid) throw galat_('VALIDATION', 'Permintaan tidak lengkap. Muat ulang halaman.');
   var t = tabelTahun_('KEGIATAN', p.tanggal), ada = DB.cari(t, { client_request_id: cid })[0];
   if (ada) return { id: ada.id_kegiatan, ulang: true };           // anti-duplikat permanen
+  if (setelan_('FOTO_WAJIB') !== 'TIDAK' && !(Number(p.jumlah_foto) > 0)) throw galat_('VALIDATION', 'Laporan harus berisi minimal 1 foto.', { foto: 'Tambahkan minimal 1 foto.' });
   var maks = DB.all(t).reduce(function (m, r) { return Math.max(m, r.no_urut || 0); }, 0), target = Math.min(Math.max(Number(p.jumlah_foto) || 0, 0), 50);
   var u = DB.get('USERS', me.id) || {}, id = 'KGT-' + p.tanggal.slice(0, 4) + '-' + idBaru_('').slice(1);
   DB.insert(t, [Object.assign(isi, { id_kegiatan: id, client_request_id: cid, id_user: me.id, regu: u.regu || '', jumlah_foto: 0, foto_target: target, status_unggah: target ? 'Antrean' : 'Terkirim', dihapus: 'TIDAK', dibuat: nowIso_(), diubah: '', no_urut: maks + 1 })]);
@@ -1265,6 +1268,72 @@ function apiLoncengBaca_(p, me) {
   if (me.id === 'DARURAT') return true;
   bagianSaya_(me).forEach(function (b) { if (b.dibaca !== 'YA' && (!p.id || b.id_kegiatan === p.id)) DB.update('BAGIKAN', b.id, { dibaca: 'YA' }); });
   if (!p.id && me.akses.log !== 'tidak') DB.update('USERS', me.id, { notif_dibaca_sampai: nowIso_() }); return true;
+}
+
+/* ######## Banner.gs ######## */
+/* ==========================================================================
+   Banner.gs — banner pengumuman di dashboard. Hanya Admin yang membuat, mengubah,
+   dan menghapus (diperiksa di server). Sasarannya: semua anggota, satu atau beberapa
+   regu, atau anggota tertentu. Orang yang bukan sasaran tidak menerima isinya.
+   ========================================================================== */
+var WARNA_BANNER = ['biru', 'langit', 'hijau', 'ambar', 'merah'];
+function ruteBanner_() {
+  return {
+    'banner.list': { admin: true, cache: true, harian: true, fn: apiBannerList_ }, 'banner.simpan': { admin: true, tulis: 'mandiri', fn: apiBannerSimpan_ },
+    'banner.aktif': { admin: true, tulis: true, fn: apiBannerAktif_ }, 'banner.hapus': { admin: true, tulis: 'mandiri', fn: apiBannerHapus_ },
+    'banner.gambar': { fn: apiBannerGambar_ }
+  };
+}
+function sasaranBanner_(b, me) { var d = jsonAtau_(b.daftar, []); return b.sasaran === 'SEMUA' || (b.sasaran === 'REGU' && !!me.regu && d.indexOf(me.regu) > -1) || (b.sasaran === 'ORANG' && d.indexOf(me.id) > -1); }
+function tayangBanner_(b, hari) { return b.aktif === 'YA' && (!b.mulai || b.mulai <= hari) && (!b.selesai || b.selesai >= hari); }
+/** Banner yang sedang tayang untuk saya, dikirim bersama auth.boot. Yang khusus untuk saya didahulukan. */
+function bannerSaya_(me) {
+  var hari = hariIni_(), pr = { ORANG: 0, REGU: 1, SEMUA: 2 }, isi = function (s) { return String(s || '').replace(/\{nama\}/gi, me.nama || '').replace(/\{regu\}/gi, me.regu || '').replace(/\{jabatan\}/gi, me.jabatan || ''); };
+  return DB.all('BANNER').filter(function (b) { return tayangBanner_(b, hari) && sasaranBanner_(b, me); }).sort(function (a, b) { return pr[a.sasaran] - pr[b.sasaran] || (a.dibuat < b.dibuat ? 1 : -1); }).slice(0, 10).map(function (b) { return { id: b.id, judul: isi(b.judul), isi: isi(b.isi), warna: b.warna, g: b.gambar_id }; });
+}
+function apiBannerList_() {
+  var hari = hariIni_(), orang = DB.all('USERS').filter(function (u) { return u.status_aktif === 'YA'; });
+  return {
+    orang: orang.map(function (u) { return { id: u.id_user, nama: u.nama, regu: u.regu, foto: u.foto_id }; }).sort(function (a, b) { return a.nama.localeCompare(b.nama); }),
+    rows: DB.all('BANNER').map(function (b) {
+      return { id: b.id, judul: b.judul, isi: b.isi, warna: b.warna, g: b.gambar_id, sasaran: b.sasaran, daftar: jsonAtau_(b.daftar, []), mulai: b.mulai, selesai: b.selesai, aktif: b.aktif === 'YA', dibuat: b.dibuat, oleh: b.oleh,
+        n: orang.filter(function (u) { return sasaranBanner_(b, { id: u.id_user, regu: u.regu }); }).length, st: b.aktif !== 'YA' ? 'mati' : b.selesai && b.selesai < hari ? 'berakhir' : b.mulai && b.mulai > hari ? 'terjadwal' : 'tayang' };
+    }).sort(function (a, b) { return a.dibuat < b.dibuat ? 1 : -1; })
+  };
+}
+/** p.id baru dibuat di HP Admin, jadi kiriman yang terulang karena sinyal tidak menggandakan banner. */
+function apiBannerSimpan_(p, me) {
+  var id = String(p.id || ''), lama = null, gid = '', tg = function (v) { v = String(v || ''); if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw galat_('VALIDATION', 'Tanggal tidak benar.'); return v; };
+  if (!/^BNR-[A-Za-z0-9-]{4,40}$/.test(id)) throw galat_('VALIDATION', 'Permintaan tidak lengkap. Muat ulang halaman.');
+  lama = DB.get('BANNER', id); if (p.ubah && !lama) throw galat_('NOT_FOUND', 'Banner ini sudah dihapus.');
+  var baru = { judul: bersih_(p.judul, 80), isi: bersih_(p.isi, 500), warna: WARNA_BANNER.indexOf(p.warna) > -1 ? p.warna : 'biru', sasaran: p.sasaran, mulai: tg(p.mulai), selesai: tg(p.selesai), aktif: p.aktif === false ? 'TIDAK' : 'YA' }, d = [];
+  if (baru.mulai && baru.selesai && baru.mulai > baru.selesai) throw galat_('VALIDATION', 'Tanggal selesai lebih awal dari tanggal mulai.', { selesai: 'Harus setelah tanggal mulai.' });
+  if (['SEMUA', 'REGU', 'ORANG'].indexOf(p.sasaran) < 0) throw galat_('VALIDATION', 'Pilih penerima banner.');
+  if (p.sasaran !== 'SEMUA') {
+    var sah = {}; if (p.sasaran === 'REGU') daftarKoma_(setelan_('DAFTAR_REGU')).concat(DB.all('USERS').map(function (u) { return u.regu; })).forEach(function (r) { if (r) sah[r] = 1; }); else DB.all('USERS').forEach(function (u) { sah[u.id_user] = 1; });
+    (Array.isArray(p.daftar) ? p.daftar : []).slice(0, 500).forEach(function (x) { x = String(x); if (sah[x] && d.indexOf(x) < 0) d.push(x); });
+    if (!d.length) throw galat_('VALIDATION', p.sasaran === 'REGU' ? 'Pilih minimal satu regu.' : 'Pilih minimal satu anggota.');
+  }
+  baru.daftar = JSON.stringify(d);
+  if (!baru.judul && !baru.isi && !p.gambar && !(lama && lama.gambar_id && !p.tanpa_gambar)) throw galat_('VALIDATION', 'Isi judul, atau pilih gambar.', { judul: 'Isi judul, atau pilih gambar.' });
+  if (p.gambar) {
+    var b = blobDariData_(p.gambar, id + '.jpg'); if (!/^image\/(png|jpeg)$/.test(b.getContentType())) throw galat_('VALIDATION', 'Gambar banner harus PNG atau JPG.'); if (b.getBytes().length > 900000) throw galat_('VALIDATION', 'Gambar banner terlalu besar.');
+    gid = folderKhusus_('Banner').createFile(b).getId(); CacheX.put('bn_' + gid, String(p.gambar), 21600);
+  }
+  var buang = lama && lama.gambar_id && (gid || p.tanpa_gambar) ? lama.gambar_id : ''; if (gid || p.tanpa_gambar) baru.gambar_id = gid;
+  kunci_(function () {
+    if (DB.get('BANNER', id)) DB.update('BANNER', id, baru); else DB.insert('BANNER', [Object.assign({ id: id, gambar_id: '', dibuat: nowIso_(), oleh: me.nama }, baru)]);
+    log_(me, 'BANNER', baru.judul || 'Banner gambar', (lama ? 'Mengubah banner untuk ' : 'Membuat banner untuk ') + (p.sasaran === 'SEMUA' ? 'semua anggota' : p.sasaran === 'REGU' ? d.join(', ') : d.length + ' anggota'));
+  });
+  buangBerkas_(buang); return { id: id };
+}
+function apiBannerAktif_(p, me) { var b = DB.get('BANNER', p.id); if (!b) throw galat_('NOT_FOUND', 'Banner ini sudah dihapus.'); DB.update('BANNER', p.id, { aktif: p.aktif ? 'YA' : 'TIDAK' }); log_(me, 'BANNER', b.judul || 'Banner gambar', p.aktif ? 'Menayangkan banner' : 'Menghentikan banner'); return true; }
+function apiBannerHapus_(p, me) { var b = DB.get('BANNER', p.id); if (!b) return true; var g = b.gambar_id, j = b.judul; kunci_(function () { if (!DB.get('BANNER', p.id)) return; DB.hapus('BANNER', [p.id]); log_(me, 'BANNER', j || 'Banner gambar', 'Menghapus banner'); }); buangBerkas_(g); return true; }
+function buangBerkas_(id) { if (id) try { DriveApp.getFileById(id).setTrashed(true); } catch (e) { } }
+/** Gambar hanya diberikan kepada sasarannya, atau Admin. */
+function apiBannerGambar_(p, me) {
+  var ada = me.role === 'ADMIN' ? DB.cari('BANNER', { gambar_id: String(p.id || '-') }).length : bannerSaya_(me).some(function (b) { return b.g && b.g === p.id; }); if (!ada) throw galat_('NOT_FOUND', 'Banner tidak tersedia.');
+  var k = 'bn_' + p.id, c = CacheX.get(k); if (c) return c; c = dataUrl_(DriveApp.getFileById(p.id).getBlob()); CacheX.put(k, c, 21600); return c;
 }
 
 /* ######## Arsip.gs ######## */
@@ -1593,7 +1662,7 @@ function apiLogList_(p) {
 }
 
 /* ------------------------------------------------------------ PENGATURAN & RAHASIA */
-var SETELAN_BOLEH = ['NAMA_INSTANSI', 'KOP_PDF', 'ALAMAT_INSTANSI', 'KODE_NOMOR', 'JENIS_KEGIATAN', 'DAFTAR_REGU', 'SKP_TARGET', 'PETA_LAT', 'PETA_LNG', 'EMAIL_PIMPINAN', 'BAGIKAN_PDF', 'BATAS_DRIVE_PERSEN', 'APP_URL', 'FOTO_MUTU'];
+var SETELAN_BOLEH = ['NAMA_INSTANSI', 'KOP_PDF', 'ALAMAT_INSTANSI', 'KODE_NOMOR', 'JENIS_KEGIATAN', 'DAFTAR_REGU', 'SKP_TARGET', 'PETA_LAT', 'PETA_LNG', 'EMAIL_PIMPINAN', 'BAGIKAN_PDF', 'BATAS_DRIVE_PERSEN', 'APP_URL', 'FOTO_MUTU', 'FOTO_WAJIB'];
 var RAHASIA_BOLEH = ['FONNTE_TOKEN', 'VP_URL', 'VP_KUNCI', 'VP_KODE_APP'];
 function apiAturGet_() {
   var o = {}; SETELAN_BOLEH.forEach(function (k) { o[k] = setelan_(k); });
@@ -1606,6 +1675,7 @@ function apiAturSimpan_(p, me) {
   if (o.KOP_PDF !== undefined) { o.KOP_PDF = o.KOP_PDF.replace(/\s+/g, ' ').trim().slice(0, 120); if (!o.KOP_PDF) throw galat_('VALIDATION', 'Isi teks kop.', { KOP_PDF: 'Tidak boleh kosong.' }); }
   if (o.SKP_TARGET !== undefined && !(Number(o.SKP_TARGET) >= 1 && Number(o.SKP_TARGET) <= 500)) throw galat_('VALIDATION', 'Target SKP 1 sampai 500.', { SKP_TARGET: 'Isi 1-500.' });
   if (o.JENIS_KEGIATAN !== undefined && !daftarKoma_(o.JENIS_KEGIATAN).length) throw galat_('VALIDATION', 'Isi minimal satu jenis kegiatan.', { JENIS_KEGIATAN: 'Minimal satu.' });
+  if (o.FOTO_WAJIB !== undefined && ['YA', 'TIDAK'].indexOf(o.FOTO_WAJIB) < 0) throw galat_('VALIDATION', 'Pilih Ya atau Tidak.', { FOTO_WAJIB: 'Pilih salah satu.' });
   if (o.FOTO_MUTU !== undefined && ['hemat', 'seimbang', 'tajam'].indexOf(o.FOTO_MUTU) < 0) throw galat_('VALIDATION', 'Pilih ukuran foto.', { FOTO_MUTU: 'Pilih salah satu.' });
   if (o.EMAIL_PIMPINAN && !daftarKoma_(o.EMAIL_PIMPINAN).every(emailSah_)) throw galat_('VALIDATION', 'Email pimpinan tidak benar.', { EMAIL_PIMPINAN: 'Pisahkan dengan koma bila lebih dari satu.' });
   simpanSetelan_(o); log_(me, 'PENGATURAN', Object.keys(o).join(', '), 'Mengubah pengaturan aplikasi'); return true;
@@ -2557,6 +2627,7 @@ GAS.jalan(function (A) {
     /* laporan yang dibagikan antaranggota */
     var bg = [], ambilOrang = function (u, n) { return daftar.filter(function (r) { return r.u[0] === u; }).slice(-1 - n)[0].k; };
     [['BUDI', 'ANDI', 0, 'Mohon dicek jumlah fotonya.', 14, 'TIDAK'], ['SITI', 'ANDI', 0, '', 260, 'TIDAK'], ['DEWI', 'ANDI', 0, 'Untuk bahan rekap regu.', 1500, 'YA'], ['ANDI', 'BUDI', 0, 'Siap untuk diperiksa.', 40, 'TIDAK'], ['ANDI', 'SITI', 1, '', 300, 'YA'], ['SITI', 'ADMIN', 1, 'Tolong diarsipkan.', 75, 'TIDAK']].forEach(function (b, i) { bg.push({ id: 'BGK-D' + i, id_kegiatan: ambilOrang(b[0], b[2]).id_kegiatan, id_dari: 'USR-' + b[0], id_untuk: 'USR-' + b[1], pesan: b[3], waktu: jam(b[4]), dibaca: b[5] }); }); D.insert('BAGIKAN', bg);
+    D.insert('BANNER', [['BNR-DEMO1', 'Selamat bertugas, {nama}', 'Periksa tekanan selang dan APD sebelum piket dimulai. Utamakan keselamatan.', 'biru', 'SEMUA', '[]', 30], ['BNR-DEMO2', 'Apel gabungan hari Senin', 'Kumpul pukul 07.00 di halaman mako. Seragam lengkap.', 'ambar', 'REGU', '["Regu A","Regu B"]', 200], ['BNR-DEMO3', 'Selamat, {nama}!', 'Anda petugas dengan laporan terlengkap bulan ini.', 'hijau', 'ORANG', '["USR-ANDI"]', 900]].map(function (b) { return { id: b[0], judul: b[1], isi: b[2], warna: b[3], gambar_id: '', sasaran: b[4], daftar: b[5], mulai: '', selesai: '', aktif: 'YA', dibuat: jam(b[6]), oleh: 'Admin Posko' }; }));
     D.insert('NOTIFIKASI', [['LAPORAN_BARU', 'Laporan Baru', 'Regu C - Evakuasi ular dari saluran air sekolah', 1500, 'daftar'], ['DRIVE_PENUH', 'Penyimpanan Drive Hampir Penuh', '88% dari 15 GB', 130, 'arsip'], ['PDF_DRIVE', 'PDF Terkirim ke Drive', 'SKP Andi Pratama bulan ini', 62, 'arsip'], ['UNGGAH_GAGAL', 'Unggah Gagal Berulang', '3 foto tertunda - Andi Pratama', 18, 'daftar'], ['LAPORAN_BARU', 'Laporan Baru', akh.regu + ' - ' + (akh.uraian.split('.')[0] || akh.jenis_kegiatan), 5, 'pratinjau?id=' + akh.id_kegiatan]].map(function (n, i) { return { id: 'NTF-D' + i, waktu: jam(n[3]), jenis: n[0], judul: n[1], pesan: n[2], tautan: n[4] }; })); D.update('USERS', 'USR-ADMIN', { notif_dibaca_sampai: jam(90) });
     var LG = [['ANDI', 'LOGIN', '', 'Masuk ke aplikasi', 300], ['ANDI', 'UNGGAH', 'Penanganan pohon tumbang', 'Mengirim laporan Penyelamatan dengan 4 foto', 290], ['BUDI', 'DRIVE', 'Rekap ' + bl, 'Mengirim PDF ke Google Drive', 240], ['ADMIN', 'AKUN', 'Rina Wati', 'Menambahkan anggota baru', 200], ['SITI', 'SALIN', 'Sosialisasi penggunaan APAR untuk siswa', 'Menyalin laporan', 150], ['BUDI', 'HAPUS', 'Patroli malam kawasan pasar', 'Menghapus laporan', 90], ['ADMIN', 'RESET SANDI', 'Rizky Hidayat', 'Mereset sandi anggota', 60], ['SITI', 'LOGOUT', '', 'Keluar dari aplikasi', 30], ['HENDRA', 'LOGIN', '', 'Masuk ke aplikasi', 12]]; D.tambahLog(A.tahun('LOGS', th), LG.map(function (l) { var u = U.filter(function (x) { return x[0] === l[0]; })[0]; return { waktu: jam(l[4]), id_user: 'USR-' + l[0], nama: u[1], aksi: l[1], target: l[2], detail: l[3], perangkat: 'Android · Chrome' }; }));
     var pj = function (id, j, p, u, n, m) { var f = G.DriveApp.createFolder('PDF').createFile(A.Utilities.newBlob('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>', 'application/pdf', n)); return { id_pdf: id, jenis: j, periode: p, id_user: u, drive_file_id: f.getId(), drive_url: f.getUrl(), dibuat: jam(m), nama: n, ukuran: 1900000 + acak(2400000) }; }, bn = function (p) { return ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'][Number(p.slice(5)) - 1] + ' ' + p.slice(0, 4); }, l1 = A.geser(bl, -1);
