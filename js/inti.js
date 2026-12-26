@@ -3,7 +3,7 @@
    sesi, penyimpanan offline (IndexedDB), gambar, dan router instan.
    ========================================================================== */
 'use strict';
-var VERSI = '3.7.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
+var VERSI = '3.8.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
 /* ------------------------------------------------------------ utilitas */
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -103,7 +103,7 @@ function galatForm(r, er) { $$('[data-m] .galat', r).forEach(function (x) { x.re
 
 /* ------------------------------------------------------------ klien API */
 function GalatApi(code, message, fields) { this.code = code || 'SERVER'; this.message = message || 'Terjadi kesalahan.'; this.fields = fields || null; } GalatApi.prototype = Object.create(Error.prototype);
-var BACA = {}; 'banner.list banner.gambar bagi.orang bagi.list bagi.lap lonceng.list auth.boot lap.list lap.get lap.sampah foto.kecil foto.ambil peta.data stat.data arsip.list skp.data skp.cek publik.logo rekap.data pdf.ambil ang.list notif.list log.list akses.get atur.get pesan.config pesan.perangkat pesan.antrean wa.sasaran wa.blast.list crm.list crm.detail kuis.saya kuis.list kuis.hasil rekrut.list dok.template.list dok.pejabat.list dok.list dok.get dok.unduh dok.job studio.data studio.gambar profil.foto migrasi.pindai publik.rekrutInfo publik.kuis publik.cek'.split(' ').forEach(function (a) { BACA[a] = 1; });
+var BACA = {}; 'banner.list banner.gambar bagi.orang bagi.list bagi.lap lonceng.list auth.boot lap.list lap.get lap.sampah foto.kecil foto.ambil peta.data stat.data arsip.list skp.data skp.cek publik.logo rekap.data pdf.ambil ang.list notif.list log.list akses.get atur.get pesan.config pesan.perangkat pesan.antrean wa.sasaran wa.blast.list crm.list crm.detail kuis.saya kuis.list kuis.hasil rekrut.list dok.template.list dok.pejabat.list dok.list dok.get dok.unduh dok.job studio.data studio.gambar profil.foto migrasi.pindai migrasi.status publik.rekrutInfo publik.kuis publik.cek'.split(' ').forEach(function (a) { BACA[a] = 1; });
 var API = {
   token: '', putus: false, ms: 0, n: 0,
   kirim: function (isi, batas) {
