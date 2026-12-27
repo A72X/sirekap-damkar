@@ -356,3 +356,7 @@ html{background-color:var(--latar)}
 @media(max-width:380px){.bk-a .btn{padding-inline:11px}.dl footer .btn span,.dl-i{font-size:12px}}
 .gelap .bk-a .muda{color:#d0d3ff}.gelap .dl-w{background:#0a1020}.gelap .dl-c{background:#3a2d12;color:#ffd596}.gelap .dl .tbl-ik{color:#c9cdff}.gelap .bk-baru{background:#1d3b1a;color:#aef09f}.gelap .dl-t [aria-selected=true]{color:#d0d3ff}
 @media print{.dl{display:none!important}}
+
+/* ==================== v3.11: pindah halaman tanpa alamat (data-ke). Safari iPhone hanya meneruskan ketukan ke elemen yang kursornya pointer. */
+[data-ke]{cursor:pointer;touch-action:manipulation}
+@media(hover:none){[data-ke]{-webkit-user-select:none;user-select:none}}

@@ -130,7 +130,7 @@ var GAS=(function(SpreadsheetApp,DriveApp,DocumentApp,SlidesApp,MimeType,Propert
    daftar kejadian notifikasi, dan sumber kontak CRM.
    TIDAK ada rahasia di berkas ini. Semua rahasia ada di Script Properties.
    ========================================================================== */
-var APP_VERSI = '3.10.0';
+var APP_VERSI = '3.11.0';
 var APP_NAMA = 'SIREKAP DAMKAR';
 var SESI_JAM = 72;                       // masa berlaku sesi; diperpanjang otomatis selama dipakai
 var HARI_PULIH = 30;                     // laporan terhapus bisa dipulihkan selama 30 hari
@@ -200,7 +200,7 @@ var FITUR = [
   { id: 'peta', label: 'Peta lokasi kegiatan', ikon: 'map', menu: ['peta'], bawaan: semuaPeran_('baca'), baca: ['peta.data'], tulis: [] },
   { id: 'statistik', label: 'Statistik & grafik', ikon: 'bar_chart', menu: ['statistik'], bawaan: semuaPeran_('baca'), baca: ['stat.data'], tulis: [] },
   { id: 'arsip', label: 'Arsip PDF & SKP', ikon: 'folder_zip', menu: ['arsip'], bawaan: semuaPeran_('crud'), baca: ['arsip.list', 'skp.data', 'skp.cek', 'rekap.data', 'pdf.ambil'], tulis: ['pdf.simpan', 'pdf.email', 'pdf.hapus'] },
-  { id: 'berkas', label: 'Arsip Dokumen (PDF, Excel, Word)', ikon: 'archive', menu: ['berkas'], bawaan: semuaPeran_('crud'), baca: ['berkas.list', 'berkas.ambil'], tulis: ['berkas.potong', 'berkas.simpan', 'berkas.rapikan', 'berkas.hapus'] },
+  { id: 'berkas', label: 'Arsip Dokumen (PDF, Excel, Word)', ikon: 'archive', menu: ['berkas'], bawaan: semuaPeran_('crud'), baca: ['berkas.list', 'berkas.cek', 'berkas.ambil'], tulis: ['berkas.potong', 'berkas.simpan', 'berkas.rapikan', 'berkas.hapus'] },
   { id: 'anggota', label: 'Kelola anggota', ikon: 'group', menu: ['anggota'], bawaan: pimpinanSaja_('crud'), baca: ['ang.list'], tulis: ['ang.simpan', 'ang.status', 'ang.reset', 'ang.impor'] },
   { id: 'log', label: 'Notifikasi lonceng & log aktivitas', ikon: 'history', menu: ['log', 'notif'], bawaan: pimpinanSaja_('crud'), baca: ['log.list', 'notif.list'], tulis: ['notif.baca'] },
   { id: 'dokumen', label: 'Surat & dokumen ber-TTD', ikon: 'description', menu: ['dokumen'], bawaan: { PIMPINAN: 'crud', ANGGOTA: 'crud', RELAWAN: 'tidak' },

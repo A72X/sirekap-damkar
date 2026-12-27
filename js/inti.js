@@ -3,7 +3,7 @@
    sesi, penyimpanan offline (IndexedDB), gambar, dan router instan.
    ========================================================================== */
 'use strict';
-var VERSI = '3.10.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
+var VERSI = '3.11.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
 /* ------------------------------------------------------------ utilitas */
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -59,12 +59,12 @@ function lembar(o) {
 /** Layar penuh yang menutup seluruh aplikasi selama mengunggah: tidak ada yang bisa diklik dua kali.
     Selalu ada jalan keluar bila sinyal putus atau server lama menjawab; laporan tetap aman di HP. */
 var Layar = {
-  el: null, kunci: false, hash: '', cid: '',
+  el: null, kunci: false, jalur: '', cid: '',
   buka: function (o) {
     if (!this.el) { var w = this.el = document.createElement('div'); w.className = 'layar'; w.setAttribute('role', 'alertdialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'layar-j'); w.tabIndex = -1; w.innerHTML = '<div class="layar-i"><div class="layar-s">' + Adegan.html() + '</div><div class="layar-c"><svg viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="80" r="70"/><circle class="mj" cx="80" cy="80" r="70" transform="rotate(-90 80 80)"/></svg><div class="layar-a"></div></div><h2 id="layar-j"></h2><p class="layar-k" role="status"></p><div class="layar-f"></div><div class="layar-t"></div></div>';
       w.addEventListener('click', function (e) { var b = e.target.closest('[data-l]'); if (b && Layar.o.tombol[b.dataset.l]) Layar.o.tombol[b.dataset.l].fn(); });
       w.addEventListener('keydown', function (e) { if (e.key !== 'Tab') return; var t = $$('button', w); e.preventDefault(); if (t.length) t[(t.indexOf(document.activeElement) + (e.shiftKey ? t.length - 1 : 1)) % t.length].focus(); });
-      $$('.lembar').forEach(function (x) { x.remove(); }); document.body.appendChild(w); $('#app').inert = true; document.body.style.overflow = 'hidden'; this.hash = location.hash; this.kunci = true; w.focus({ preventScroll: true }); }
+      $$('.lembar').forEach(function (x) { x.remove(); }); document.body.appendChild(w); $('#app').inert = true; document.body.style.overflow = 'hidden'; this.jalur = Router.jalur; this.kunci = true; w.focus({ preventScroll: true }); }
     this.isi(o); return this;
   },
   /** o: {persen: 0-100 atau null (berputar), judul, ket, jenis: ''|ok|jeda|err, foto:[{kecil,st}], tombol:[{t,i,k,fn}]} */
@@ -161,8 +161,9 @@ var Sesi = {
   gantiToken: function (t) { API.token = t; simpanL('token', t); },
   pasang: function (b, dariSimpanan) { this.boot = b; this.me = b.me; this.id = b.me.id; if (!dariSimpanan) { b._t = Date.now(); simpanL('uid', this.id); simpanL('boot_' + this.id, b); } if (Shell.siap) Shell.perbarui(); if (window.Logo && b.set) Logo.cek(b.set.LOGO_V); },
   masuk: function (u, s) { var t = this, awal = Router.tujuanAwal(), h = Halaman[awal.id], d = h && h.muat ? h.muat(awal.q) : []; Data.bersih(); return T('auth.login', { username: u, sandi: s, perangkat: perangkat(), url: location.origin + location.pathname.replace(/[^\/]*$/, '') }, { lengkap: true, sesudah: [['auth.boot', {}]].concat(d.slice(0, 4)), ulang: 1 }).then(function (r) { t.gantiToken(r.data.token); var b = r.sesudah && r.sesudah[0]; if (b && b.ok) return b.data; return T('auth.boot').then(function (x) { t.pasang(x); return x; }); }).then(function (b) { Antrean.proses(); if (window.Skp) Skp.muatTunda(); return b; }); },
-  segarkan: function (paksa) { if (!API.token || (!paksa && this._t && Date.now() - this._t < 20000)) return Promise.resolve(); this._t = Date.now(); return API.panggil('auth.boot', {}, { diam: true, ulang: 0 }).then(function (b) { var ubah = hashData([b.menu, b.me, b.set, b.banner]) !== hashData(Sesi.boot ? [Sesi.boot.menu, Sesi.boot.me, Sesi.boot.set, Sesi.boot.banner] : 0), h = hashData(b.ringkas) !== hashData(Sesi.boot && Sesi.boot.ringkas), nb = Sesi.boot ? (b.notif || 0) - (Sesi.boot.notif || 0) : 0; Sesi.pasang(b); if (nb > 0) Lonceng.kabari(nb); if (ubah && Router.kini && !Sesi.boleh(Router.kini.id)) Router.ke('beranda'); else if ((ubah || h) && Router.kini && Router.kini.id === 'beranda') Router.segarkanDiam(); }).catch(function () { }); },
-  boleh: function (menu) { var h = Halaman[menu]; if (!h) return false; if (h.bebas) return true; if (h.admin) return !!(this.me && this.me.role === 'ADMIN'); return !!(this.boot && this.boot.menu && this.boot.menu[h.menu || menu]); },
+  segarkan: function (paksa) { if (!API.token || (!paksa && this._t && Date.now() - this._t < 20000)) return Promise.resolve(); this._t = Date.now(); return API.panggil('auth.boot', {}, { diam: true, ulang: 0 }).then(function (b) { var ubah = hashData([b.menu, b.me, b.set, b.banner]) !== hashData(Sesi.boot ? [Sesi.boot.menu, Sesi.boot.me, Sesi.boot.set, Sesi.boot.banner] : 0), h = hashData(b.ringkas) !== hashData(Sesi.boot && Sesi.boot.ringkas), nb = Sesi.boot ? (b.notif || 0) - (Sesi.boot.notif || 0) : 0; Sesi.pasang(b); if (nb > 0) Lonceng.kabari(nb); if (ubah && Router.kini && !Sesi.boleh(Router.kini.id)) { roti('Hak akses Anda berubah. Menu ini tidak tersedia lagi.', 'err'); Router.ganti('beranda'); } else if ((ubah || h) && Router.kini && Router.kini.id === 'beranda') Router.segarkanDiam(); }).catch(function () { }); },
+  /** Aturan peran tiap halaman: bebas, khusus Admin, atau dari daftar menu kiriman server. Yang tidak punya aturan ditolak. */
+  boleh: function (menu) { var ada = Object.prototype.hasOwnProperty, h = ada.call(Halaman, menu) && Halaman[menu], m = this.boot && this.boot.menu; if (!h || !this.me) return false; if (h.bebas) return true; if (h.admin) return this.me.role === 'ADMIN'; return !!m && ada.call(m, h.menu || menu) && !!m[h.menu || menu]; },
   hak: function (f, butuh) { var l = this.me && this.me.akses ? this.me.akses[f] : 'tidak'; return butuh === 'baca' ? l !== 'tidak' : l === 'crud'; },
   hapus: function () { simpanL('token', null); simpanL('boot_' + this.id, null); simpanL('data_' + this.id, null); simpanL('uid', null); API.token = ''; this.boot = this.me = null; this.id = ''; Data.bersih(); Shell.siap = false; },
   berakhir: function (p) { if (!API.token) return; Layar.tutup(); this.hapus(); roti(p || 'Sesi berakhir. Silakan masuk lagi.', 'err'); Router.ke('masuk'); },
@@ -210,18 +211,50 @@ var Gambar = {
 };
 function avatar(u, k) { var g = u.foto && Gambar.m['u_' + u.foto]; if (g) return '<span class="bulat ' + (k || '') + '"><img alt="" src="' + g + '"></span>'; return '<span class="bulat ' + (k || '') + '" data-profil="' + esc((u.id || '') + '|' + (u.foto || '')) + '">' + esc(inisial(u.nama)) + '</span>'; }
 
-/* ------------------------------------------------------------ router: klik terasa seketika */
+/* ------------------------------------------------------------ router: klik terasa seketika
+   Halaman yang sedang dibuka disimpan di riwayat browser (history.state), bukan di alamat. Address bar hanya
+   menampilkan alamat situs; tombol Kembali, Maju, dan muat ulang tetap bekerja.
+   Semua perpindahan melewati jaga(). Ini pengaman tampilan; datanya dijaga server di setiap permintaan (Core.gs). */
 var Halaman = {}, Simpanan = {};
 var Router = {
-  kini: null, seq: 0, gulir: {},
-  urai: function () { var h = location.hash.replace(/^#\/?/, ''), i = h.indexOf('?'), q = {}; if (i > -1) new URLSearchParams(h.slice(i + 1)).forEach(function (v, k) { q[k] = v; }); return { id: (i > -1 ? h.slice(0, i) : h) || 'beranda', q: q }; },
+  kini: null, seq: 0, gulir: {}, jalur: 'beranda',
+  /* Dipakai tautan WhatsApp/Email dan pintasan HP. Hanya halaman ini yang bisa dibuka dari address bar, dan perannya tetap diperiksa. */
+  LUAR: ['input', 'daftar', 'pratinjau', 'arsip', 'dokumen', 'kuisioner'],
+  pecah: function (s) { s = String(s || '').replace(/^#?\/?/, ''); var i = s.indexOf('?'), q = {}; if (i > -1) new URLSearchParams(s.slice(i + 1)).forEach(function (v, k) { q[k] = v; }); return { id: (i > -1 ? s.slice(0, i) : s) || 'beranda', q: q }; },
+  urai: function () { return this.pecah(this.jalur); },
   tujuanAwal: function () { var r = this.urai(); return r.id === 'masuk' || r.id === 'ganti-sandi' || !Halaman[r.id] ? { id: 'beranda', q: {} } : r; },
-  ke: function (id, q) { var s = '#/' + id + (q && Object.keys(q).length ? '?' + new URLSearchParams(q) : ''); if (location.hash === s) this.tampil(); else location.hash = s; },
-  mulai: function () { window.addEventListener('hashchange', function () { Router.tampil(); }); this.tampil(); },
+  tulis: function (s, ganti) { this.jalur = s; try { history[ganti ? 'replaceState' : 'pushState']({ r: s }, '', location.href.split('#')[0]); } catch (e) { } },   // iPhone membatasi 100 catatan riwayat per 30 detik; halamannya tetap dibuka
+  /** Pindah halaman: ke('daftar'), ke('input', {id: 1}), atau ke('daftar?f=bagi'). */
+  ke: function (id, q) { var s = (id.replace(/^#?\/?/, '') || 'beranda') + (q && Object.keys(q).length ? '?' + new URLSearchParams(q) : ''); if (this.jalur === s) return this.tampil(); this.tulis(s); this.nanti(); },
+  ganti: function (s) { this.tulis(s, true); this.pindah(); },
+  nanti: function () { this.balik = true; clearTimeout(this._n); this._n = setTimeout(function () { Router.pindah(); }, 0); },
+  pindah: function () { this.tampil(); window.dispatchEvent(new CustomEvent('pindah')); },
+  mulai: function () {
+    var st = history.state, i = location.href.indexOf('#'), h = i < 0 ? '' : location.href.slice(i); if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; window.addEventListener('popstate', function (e) { Router.datang(e.state); });
+    this.tulis(h ? this.dariLuar(h) || 'beranda' : st && typeof st.r === 'string' ? st.r : 'beranda', true); this.tampil(); if (h) this.kabarTolak(h);
+  },
+  dariLuar: function (h) { return /^#\/./.test(h) && this.LUAR.indexOf(this.pecah(h).id) > -1 ? h.slice(2) : ''; },
+  kabarTolak: function (h) { if (API.token && /^#\/./.test(h) && !this.dariLuar(h) && !/^(beranda|masuk)$/.test(this.pecah(h).id)) roti('Halaman hanya bisa dibuka lewat menu.', 'err'); },
+  /** Tombol Kembali/Maju, atau alamat yang diketik saat aplikasi terbuka. Ketikan langsung dibersihkan dan halaman tidak berpindah. */
+  datang: function (st) {
+    var i = location.href.indexOf('#'), h = i < 0 ? '' : location.href.slice(i), t; if (h) { t = this.dariLuar(h); if (t && t !== this.jalur && !Layar.kunci) { this.tulis(t, true); return this.nanti(); } this.tulis(this.jalur, true); return this.kabarTolak(h); }
+    if (!st || typeof st.r !== 'string' || st.r === this.jalur) return; this.jalur = st.r; this.nanti();
+  },
+  /** Penjaga halaman. '' = boleh; selain itu nama halaman pengganti. Dipanggil sebelum kode halaman dan datanya disentuh. */
+  jaga: function (id) {
+    if (!API.token) return id === 'masuk' ? '' : 'masuk';
+    if (Sesi.me && Sesi.me.wajibGanti) return id === 'ganti-sandi' ? '' : 'ganti-sandi';
+    return id !== 'masuk' && Sesi.boleh(id) ? '' : 'beranda';
+  },
+  /** Peran belum diketahui (data sesi di HP ini terhapus): tanyakan ke server dulu, jangan menebak. */
+  tanyaPeran: function () {
+    var s = this; if (this._tp) return; this._tp = true; API.panggil('auth.boot', {}, { ulang: 1 }).then(function (b) { s._tp = false; Sesi.pasang(b); s.tampil(); }, function (e) { s._tp = false; if (!API.token) return; Shell.siap = false; $('#app').className = ''; $('#app').innerHTML = '<div class="kartu kosong" style="margin:24px">' + ik('warning') + '<b>' + esc(e.message) + '</b><button class="btn utama-b" data-g="ulang">' + ik('refresh') + 'Coba lagi</button></div>'; });
+  },
   tampil: function () {
-    if (Layar.kunci) { if (location.hash !== Layar.hash) location.hash = Layar.hash; return; }   // tombol kembali tidak membatalkan unggahan
-    var r = this.urai(), h; if (!API.token && r.id !== 'masuk') { this.sesudahMasuk = location.hash; location.replace('#/masuk'); return; } if (API.token && r.id === 'masuk') { location.replace('#/beranda'); return; }
-    if (API.token && Sesi.me && Sesi.me.wajibGanti && r.id !== 'ganti-sandi') { location.replace('#/ganti-sandi'); return; } h = Halaman[r.id]; if (!h || (API.token && Sesi.boot && !Sesi.me.wajibGanti && !Sesi.boleh(r.id))) { if (r.id !== 'beranda') { if (h) roti('Menu ini tidak tersedia untuk peran Anda.', 'err'); location.replace('#/beranda'); } return; }
+    if (Layar.kunci) { if (this.jalur !== Layar.jalur) this.tulis(Layar.jalur); return; }   // tombol kembali tidak membatalkan unggahan
+    if (API.token && !Sesi.boot) return this.tanyaPeran();
+    var r = this.urai(), h = Halaman[r.id], lain = this.jaga(r.id);
+    if (lain) { if (lain === 'masuk') this.sesudahMasuk = this.jalur; else if (lain === 'beranda' && r.id !== 'masuk') roti('Menu ini tidak tersedia untuk peran Anda.', 'err'); return this.ganti(lain); }
     $$('.lembar').forEach(function (x) { x.remove(); }); document.body.style.overflow = ''; document.body.classList.remove('ada-lembar'); if (this.kini) { this.gulir[this.kini.id] = scrollY; if (this.kini.h.pergi) this.kini.h.pergi(this.kini); }
     var c = this.kini = { id: r.id, q: r.q, h: h, seq: ++this.seq, st: Simpanan[r.id] = Simpanan[r.id] || {}, basi: function () { return c.seq !== Router.seq; } }; Shell.tutupMenu(); if (h.penuh) { Shell.siap = false; $('#app').className = ''; $('#app').innerHTML = ''; } else Shell.pasang(c); this._gambar(c, false);
   },
@@ -236,10 +269,11 @@ var Router = {
   segarkanDiam: debounce(function () { var c = Router.kini; if (!c || c.h.penuh || c.tahan || $('.lembar') || (typeof c.h.tanpaSegar === 'function' ? c.h.tanpaSegar(c) : c.h.tanpaSegar)) return; var a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('#isi') && $('#isi').contains(a)) return; Router._gambar(c, true); }, 120),
   muatUlang: function () { var c = this.kini; if (!c) return Promise.resolve(); var i = $('#isi'); if (i) i.classList.add('dim'); return this._gambar(c, true); }
 };
-window.addEventListener('popstate', function () { Router.balik = true; });
 /* niat: jari/kursor menyentuh tautan -> data halaman diambil lebih dulu */
-var niat = {}; ['pointerover', 'pointerdown', 'focusin'].forEach(function (ev) { document.addEventListener(ev, function (e) { var a = e.target.closest && e.target.closest('a[href^="#/"]'); if (!a || !API.token) return; var hs = a.getAttribute('href'); if (Date.now() - (niat[hs] || 0) < 20000) return; niat[hs] = Date.now(); var i = hs.indexOf('?'), id = hs.slice(2, i < 0 ? undefined : i), q = {}; if (i > -1) new URLSearchParams(hs.slice(i + 1)).forEach(function (v, k) { q[k] = v; }); var h = Halaman[id]; if (h && h.muat && Sesi.boleh(id)) Data.duluan(h.muat(q), true); }, { passive: true }); });
+var niat = {}; ['pointerover', 'pointerdown', 'focusin'].forEach(function (ev) { document.addEventListener(ev, function (e) { var a = e.target.closest && e.target.closest('[data-ke]'); if (!a || !API.token) return; var hs = a.dataset.ke; if (Date.now() - (niat[hs] || 0) < 20000) return; niat[hs] = Date.now(); var r = Router.pecah(hs), h = Halaman[r.id]; if (Sesi.boleh(r.id) && h.muat) Data.duluan(h.muat(r.q), true); }, { passive: true }); });
 /* satu pendengar untuk seluruh aplikasi: data-a = aksi halaman, data-g = aksi umum */
 document.addEventListener('click', function (e) { var g = e.target.closest('[data-g]'); if (g && Umum[g.dataset.g]) { e.preventDefault(); Umum[g.dataset.g](g, e); return; } var a = e.target.closest('[data-a]'), c = Router.kini; if (!a || !c || a.closest('.lembar') || !c.h.aksi || !c.h.aksi[a.dataset.a]) return; if (a.tagName !== 'A') e.preventDefault(); c.h.aksi[a.dataset.a](a, c, e); });
-document.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-a][tabindex]')) { e.preventDefault(); e.target.click(); } });
-var Umum = { ulang: function () { Router.kini && Router.tampil(); }, menu: function () { Shell.bukaMenu(); }, 'tutup-menu': function () { Shell.tutupMenu(); }, kembali: function () { if (Router.seq > 1 && history.length > 1) history.back(); else Router.ke('beranda'); }, sinkron: function () { Sinkron.jalan(); }, tema: function (b) { Tema.atur(b.dataset.t); }, 'tema-ganti': function () { Tema.atur(Tema.gelap() ? 'terang' : 'gelap'); roti('Mode ' + Tema.pilihan() + ' aktif di HP ini.', 'ok', { label: 'Ikuti HP', fn: function () { Tema.atur('oto'); roti('Tampilan mengikuti pengaturan HP.', 'ok'); } }); }, keluar: function () { tanya('Keluar dari aplikasi?', Antrean.n ? '<b>' + Antrean.n + ' laporan masih menunggu dikirim.</b> Laporan itu tetap tersimpan di HP ini dan dikirim setelah Anda masuk lagi.' : 'Data di HP ini akan dibersihkan.', 'Keluar').then(function (y) { if (y) Sesi.keluar(); }); } };
+/* data-ke = pindah halaman. Bukan href, supaya alamat halaman tidak muncul di address bar maupun saat kursor diarahkan ke menu. Di window: paling akhir, sesudah pendengar lain sempat membatalkannya. */
+window.addEventListener('click', function (e) { var a = !e.defaultPrevented && e.target.closest && e.target.closest('[data-ke]'); if (a) Router.ke(a.dataset.ke); });
+document.addEventListener('keydown', function (e) { var t = e.target; if (t.matches && ((e.key === 'Enter' && t.matches('[data-ke]')) || ((e.key === 'Enter' || e.key === ' ') && t.matches('[data-a][tabindex]')))) { e.preventDefault(); t.click(); } });
+var Umum = { ulang: function () { Router.tampil(); }, menu: function () { Shell.bukaMenu(); }, 'tutup-menu': function () { Shell.tutupMenu(); }, kembali: function () { if (Router.seq > 1 && history.length > 1) history.back(); else Router.ke('beranda'); }, sinkron: function () { Sinkron.jalan(); }, tema: function (b) { Tema.atur(b.dataset.t); }, 'tema-ganti': function () { Tema.atur(Tema.gelap() ? 'terang' : 'gelap'); roti('Mode ' + Tema.pilihan() + ' aktif di HP ini.', 'ok', { label: 'Ikuti HP', fn: function () { Tema.atur('oto'); roti('Tampilan mengikuti pengaturan HP.', 'ok'); } }); }, keluar: function () { tanya('Keluar dari aplikasi?', Antrean.n ? '<b>' + Antrean.n + ' laporan masih menunggu dikirim.</b> Laporan itu tetap tersimpan di HP ini dan dikirim setelah Anda masuk lagi.' : 'Data di HP ini akan dibersihkan.', 'Keluar').then(function (y) { if (y) Sesi.keluar(); }); } };

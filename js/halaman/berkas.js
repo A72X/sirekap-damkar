@@ -151,7 +151,7 @@ var LihatDok = {
   tata: function (awal) {
     var d = this.dua(), w = this.el, b = $('.dl-lbr', w); if (!w) return; w.classList.toggle('dua', d); document.body.classList.toggle('ada-dl', d); document.body.classList.toggle('dl-kunci', !d); b.innerHTML = ik(this.penuh ? 'layar_kecil' : 'layar_penuh'); b.setAttribute('aria-label', this.penuh ? 'Tampilkan daftar lagi' : 'Layar penuh');
     if (d) { w.removeAttribute('aria-modal'); w.setAttribute('role', 'region'); } else { w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.focus({ preventScroll: true }); }
-    if (!this.LEBAR.matches && !this.jejak) { this.jejak = true; history.pushState({ dl: 1 }, ''); window.addEventListener('popstate', this._mundur = function () { Router.balik = false; LihatDok.jejak = false; LihatDok.tutup(); }); }
+    if (!this.LEBAR.matches && !this.jejak) { this.jejak = true; history.pushState({ dl: 1, r: Router.jalur }, ''); window.addEventListener('popstate', this._mundur = function () { Router.balik = false; LihatDok.jejak = false; LihatDok.tutup(); }); }
     if (!awal && this.kend) this.kend.zoom(this.z);
   },
   judul: function () {
@@ -192,14 +192,14 @@ var LihatDok = {
   }
 };
 
-/* Admin: satu folder per anggota (#/berkas), isi folder (#/berkas?f=ID). Peran lain langsung di berkasnya sendiri. */
+/* Admin: satu folder per anggota (berkas), isi folder (berkas?f=ID). Peran lain langsung di berkasnya sendiri. */
 Halaman.berkas = {
   judul: 'Arsip Dokumen', PER: 24, muat: function () { return [['berkas.list', {}]]; },
   kepala: function () { return { sub: ArsipDok.admin() ? 'PDF, Excel, dan Word per anggota' : 'PDF, Excel, dan Word milik Anda' }; },
   /** ID folder yang dibuka: '' = daftar folder (hanya Admin). */
   folder: function (c) { return ArsipDok.admin() ? c.q.f || '' : Sesi.id; },
   bolehUnggah: function (c) { var f = this.folder(c); return Sesi.hak('berkas') && (!f || f === Sesi.id); },
-  fab: function (c) { return this.bolehUnggah(c) ? { i: 'upload_file', l: 'Unggah dokumen', a: 'unggah' } : ArsipDok.admin() ? { i: 'folder', l: 'Semua folder', href: '#/berkas' } : null; },
+  fab: function (c) { return this.bolehUnggah(c) ? { i: 'upload_file', l: 'Unggah dokumen', a: 'unggah' } : ArsipDok.admin() ? { i: 'folder', l: 'Semua folder', ke: 'berkas' } : null; },
   pergi: function () { LihatDok.tutup(true); clearTimeout(ArsipDok.jamPantau); },
   /** Data berubah di latar. Bila sedang mengetik di kotak cari, hanya daftarnya yang diganti. */
   segar: function (c) { var a = document.activeElement, d = Data.punya('berkas.list', {}); if (a && a.name === 'cr' && d && c.el) { this.olah(c, d); $('#bk-isi', c.el).innerHTML = this.isi(c); LihatDok.tandaiBaris(); } else Router._gambar(c, true); },
@@ -208,14 +208,14 @@ Halaman.berkas = {
     var s = this, f = this.folder(c), ad = ArsipDok.admin(); if (c.st.fol !== f) { c.st.fol = f; c.st.cari = ''; c.st.n = 0; }
     return Q('berkas.list', {}).then(function (d) {
       s.olah(c, d); var isi = c.isi, o = c.nm[f], byte = isi.reduce(function (a, r) { return a + r.u; }, 0), jml = angka(isi.length) + ' dokumen' + (isi.length ? ' • ' + ukuranB(byte) : '');
-      c.el.innerHTML = (ad && f ? '<div class="jejak"><a href="#/berkas" class="tbl-ik" aria-label="Semua folder">' + ik('back') + '</a><span class="ik-b a kotak">' + ik('folder_open') + '</span><div class="isi-penuh"><h2>' + esc(o ? o.nama : 'Folder') + '</h2><p class="ket">' + (o && o.regu ? esc(o.regu) + ' • ' : '') + jml + '</p></div></div>' : '') +
+      c.el.innerHTML = (ad && f ? '<div class="jejak"><a role="link" tabindex="0" data-ke="berkas" class="tbl-ik" aria-label="Semua folder">' + ik('back') + '</a><span class="ik-b a kotak">' + ik('folder_open') + '</span><div class="isi-penuh"><h2>' + esc(o ? o.nama : 'Folder') + '</h2><p class="ket">' + (o && o.regu ? esc(o.regu) + ' • ' : '') + jml + '</p></div></div>' : '') +
         '<div class="bk-alat">' + (isi.length || (ad && !f) ? '<label class="cari dalam">' + ik('search') + '<span class="sr">Cari dokumen</span><input type="search" name="cr" enterkeyhint="search" autocomplete="off" placeholder="' + (ad && !f ? 'Cari anggota atau dokumen' : 'Cari judul dokumen') + '" value="' + esc(c.st.cari || '') + '"></label>' : '') + (s.bolehUnggah(c) ? '<button class="btn hijau" data-a="unggah">' + ik('upload_file') + 'Unggah Dokumen</button>' : '') + '</div>' +
         (ad && f ? '' : '<p class="ket bk-j">' + (ad ? s.daftarFolder(c).length + ' folder anggota • ' : '') + jml + '</p>') + '<div id="bk-isi">' + s.isi(c) + '</div>';
     });
   },
   /** Semua anggota aktif punya folder, walau masih kosong. Admin dan anggota nonaktif tampil bila ada isinya. */
   daftarFolder: function (c) { var n = {}, t = {}, b = {}; c.d.rows.forEach(function (r) { n[r.uid] = (n[r.uid] || 0) + 1; if (!t[r.uid]) t[r.uid] = r.t; if (ArsipDok.Baru.cek(r)) b[r.uid] = (b[r.uid] || 0) + 1; }); return (c.d.orang || []).filter(function (o) { return n[o.id] || (o.aktif && !o.admin); }).map(function (o) { return Object.assign({ n: n[o.id] || 0, t: t[o.id] || '', b: b[o.id] || 0 }, o); }).sort(function (a, b) { return a.nama.localeCompare(b.nama, 'id'); }); },
-  ubin: function (o) { return '<a class="folder" href="#/berkas?f=' + encodeURIComponent(o.id) + '"><span class="fd">' + ik('folder') + '<b>' + angka(o.n) + '</b></span><span class="nm">' + esc(o.nama) + '</span><span class="ket">' + (o.n ? 'Terakhir ' + tgl(o.t) : 'Belum ada dokumen') + '</span>' + (o.b ? '<span class="bk-baru">' + o.b + ' baru</span>' : '') + (o.aktif ? '' : '<span class="pil">Nonaktif</span>') + '</a>'; },
+  ubin: function (o) { return '<a class="folder" role="link" tabindex="0" data-ke="berkas?f=' + encodeURIComponent(o.id) + '"><span class="fd">' + ik('folder') + '<b>' + angka(o.n) + '</b></span><span class="nm">' + esc(o.nama) + '</span><span class="ket">' + (o.n ? 'Terakhir ' + tgl(o.t) : 'Belum ada dokumen') + '</span>' + (o.b ? '<span class="bk-baru">' + o.b + ' baru</span>' : '') + (o.aktif ? '' : '<span class="pil">Nonaktif</span>') + '</a>'; },
   baris: function (r, orang) {
     var j = ArsipDok.JENIS[r.e] || ArsipDok.JENIS.pdf, p = ArsipDok.jalanUnduh[r.id], hp = Sesi.hak('berkas') && (ArsipDok.admin() || r.uid === Sesi.id);
     return '<article class="bk' + (p != null ? ' unduh' : '') + (LihatDok.el && LihatDok.id === r.id ? ' aktif' : '') + '" data-bk="' + esc(r.id) + '"><span class="ik-b kotak ' + j[2] + '">' + ik(j[1]) + '</span><div class="bk-t" data-a="lihat" data-id="' + esc(r.id) + '"><h3>' + esc(r.j) + (ArsipDok.Baru.cek(r) ? ' <span class="bk-baru">Baru</span>' : '') + '</h3><p class="ket">' + (orang ? esc(r.nm) + ' • ' : '') + j[0] + ' • ' + ukuranB(r.u) + ' • ' + tgl(r.t) + '</p><p class="bk-p" role="status"' + (p == null ? ' hidden' : '') + '>' + (p ? 'Mengunduh ' + p + '%' : 'Mengunduh…') + '</p></div><div class="bk-a"><button class="btn kecil muda" data-a="lihat" data-id="' + esc(r.id) + '" aria-label="Lihat ' + esc(r.j) + '">' + ik('eye') + '<span>Lihat</span></button><button class="btn kecil garis' + (p != null ? ' sibuk' : '') + '" data-a="unduh" data-id="' + esc(r.id) + '" aria-label="Unduh ' + esc(r.j) + '">' + ik('download') + '<span>Unduh</span></button>' + (hp ? '<button class="tbl-ik" data-a="hapus" data-id="' + esc(r.id) + '" aria-label="Hapus ' + esc(r.j) + '">' + ik('delete') + '</button>' : '') + '</div></article>';
