@@ -112,7 +112,35 @@ var NamaBerkas = {
   medan: function (v, ext, bantu) { return '<label class="medan" data-m="nb"><span>Nama berkas</span><span class="nb"><textarea name="nb" rows="2" maxlength="140" autocomplete="off" spellcheck="false" enterkeyhint="done">' + esc(v) + '</textarea>' + (ext ? '<i>.' + esc(ext) + '</i>' : '') + '</span>' + (bantu ? '<span class="bantu">' + esc(bantu) + '</span>' : '') + '</label>'; },
   baca: function (r, cadang, ext) { var i = $('[name=nb]', r), v = i ? i.value : ''; if (ext) v = v.replace(new RegExp('\\.' + ext + '\\s*$', 'i'), ''); return this.rapi(v) || this.rapi(cadang) || 'Laporan'; },
   /** o: {judul, nama, ext, ket, tombol, lain:[tombol lain], tetap, fn(nama lengkap)} */
-  tanya: function (o) { var s = this; return lembar({ judul: o.judul || 'Unduh', isi: this.medan(this.rapi(o.nama), o.ext) + (o.ket ? '<p class="ket">' + esc(o.ket) + '</p>' : ''), siap: function (l) { $('[name=nb]', l.el).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('footer .utama-b', l.el).click(); } }); }, tombol: (o.lain || [{ t: 'Batal' }]).concat([{ t: o.tombol || 'Unduh', i: 'download', k: 'utama-b', fn: function (l) { o.fn(s.baca(l.badan, o.nama, o.ext) + '.' + o.ext); } }]) }); }
+  tanya: function (o) { var s = this; return lembar({ judul: o.judul || 'Unduh', isi: this.medan(this.rapi(o.nama), o.ext) + (o.sisip || '') + (o.ket ? '<p class="ket">' + esc(o.ket) + '</p>' : ''), siap: function (l) { if (o.siap) o.siap(l); $('[name=nb]', l.el).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('footer .utama-b', l.el).click(); } }); }, tombol: (o.lain || [{ t: 'Batal' }]).concat([{ t: o.tombol || 'Unduh', i: 'download', k: 'utama-b', fn: function (l) { o.fn(s.baca(l.badan, o.nama, o.ext) + '.' + o.ext); } }]) }); }
+};
+/** Hasil Live Preview: pilih ukurannya, lalu cetak, kirim ke WhatsApp, atau unduh.
+    o: {nama, ket, buat(kecil) -> Promise PDF, bl: PDF yang sudah jadi, kecil: ukuran PDF itu} */
+var PdfSiap = {
+  kecil: function () { return !!bacaL('pdf_kecil', 0); },
+  buka: function (o) {
+    var jadi = {}, kini = !!o.kecil, l, nm = function () { return NamaBerkas.baca(l.badan, o.nama, 'pdf') + '.pdf'; }, urut = 0; jadi[kini] = o.bl;
+    var gambar = function (teks) { $$('[data-mutu]', l.badan).forEach(function (b) { var y = (b.dataset.mutu === '1') === kini; b.classList.toggle('aktif', y); b.setAttribute('aria-pressed', y); }); $('[data-ukr]', l.badan).textContent = teks || (kini ? 'Untuk WhatsApp dan email. ' : 'Untuk dicetak. ') + 'Ukurannya ' + ukuranB(jadi[kini].size) + '.'; $$('footer .btn', l.el).forEach(function (b) { b.disabled = !!teks; }); };
+    NamaBerkas.tanya({ judul: 'PDF siap', nama: o.nama, ext: 'pdf', ket: o.ket, tombol: 'Unduh PDF', sisip: '<div class="ukr"><span id="l-ukr">Ukuran PDF</span><span class="tab datar" role="group" aria-labelledby="l-ukr"><button type="button" data-mutu="1">Kecil</button><button type="button" data-mutu="0">Tajam</button></span></div><p class="ket" data-ukr role="status"></p>',
+      lain: [{ t: 'Cetak', i: 'print', fn: function () { Pdf.cetak(jadi[kini]); } }, { t: 'WhatsApp', i: 'wa', k: 'hijau', fn: function () { KirimWa.kirim(jadi[kini], nm()); } }], fn: function (n) { unduh(jadi[kini], n); },
+      siap: function (x) { l = x; gambar(); $('.ukr', l.badan).addEventListener('click', function (e) {
+        var b = e.target.closest('[data-mutu]'), k = b && b.dataset.mutu === '1'; if (!b || k === kini) return; var dulu = kini, no = ++urut; kini = k; simpanL('pdf_kecil', k ? 1 : null); if (jadi[k]) return gambar(); gambar('Menyusun PDF ukuran ' + (k ? 'Kecil' : 'Tajam') + '…');
+        o.buat(k).then(function (bl) { jadi[k] = bl; if (no === urut && l.el.isConnected) gambar(); }, function (er) { if (no !== urut || !l.el.isConnected) return; kini = dulu; if (jadi[kini]) gambar(); roti(er.message, 'err'); }); }); } });
+  }
+};
+/** PDF ke WhatsApp. Di HP lewat menu Bagikan (kontak atau grup dipilih di WhatsApp, PDF sudah terlampir).
+    Komputer tidak bisa melampirkan sendiri, jadi PDF diunduh dulu. */
+var KirimWa = {
+  HP: IOS || /Android/.test(navigator.userAgent),
+  berkas: function (bl, nama) { return new File([bl], nama, { type: 'application/pdf' }); },
+  bisa: function (f) { try { return !!(this.HP && navigator.share && navigator.canShare && navigator.canShare({ files: [f] })); } catch (e) { return false; } },
+  /** Dipanggil langsung dari ketukan. Bila HP meminta ketukan baru (PDF-nya lama disusun), muncul tombol kirimnya. */
+  kirim: function (bl, nama, ulang) {
+    var s = this, f = this.berkas(bl, nama); if (!this.bisa(f)) return this.unduhDulu(bl, nama);
+    return navigator.share({ files: [f] }).catch(function (e) { if (e.name === 'AbortError') return; if (e.name === 'NotAllowedError' && !ulang) return s.siap(bl, nama); s.unduhDulu(bl, nama); });
+  },
+  siap: function (bl, nama) { var s = this; lembar({ judul: 'PDF siap dikirim', fokus: false, isi: '<p>Ketuk <b style="font-weight:500">Kirim ke WhatsApp</b>, pilih WhatsApp, lalu pilih kontak atau grupnya.</p><p class="ket" style="margin-top:8px;overflow-wrap:anywhere">' + esc(nama) + ', ' + ukuranB(bl.size) + '</p>', tombol: [{ t: 'Unduh saja', fn: function () { unduh(bl, nama); } }, { t: 'Kirim ke WhatsApp', i: 'wa', k: 'hijau', fn: function () { s.kirim(bl, nama, true); } }] }); },
+  unduhDulu: function (bl, nama) { unduh(bl, nama); lembar({ judul: 'PDF diunduh dulu', fokus: false, isi: '<p>' + (this.HP ? 'Browser ini belum bisa melampirkan berkas langsung ke WhatsApp.' : 'Di komputer, PDF tidak bisa dilampirkan otomatis ke WhatsApp.') + ' Lampirkan sendiri dengan cara ini:</p><ol class="lgk"><li>Buka WhatsApp, lalu pilih kontak atau grup.</li><li>Tekan tombol lampiran, lalu pilih <b>Dokumen</b>.</li><li>Pilih <b>' + esc(nama) + '</b> di folder unduhan.</li></ol>', tombol: [{ t: 'Tutup' }].concat(this.HP ? [] : [{ t: 'Buka WhatsApp Web', i: 'wa', k: 'hijau', fn: function () { window.open('https://web.whatsapp.com/', '_blank', 'noopener'); } }]) }); }
 };
 /** Pintu semua unduhan PDF: nama terisi otomatis dan bisa diubah dulu. */
 function unduhPdf(blob, nama, judul) { nama = String(nama || '').replace(/\.pdf$/i, ''); NamaBerkas.tanya({ judul: judul || 'Unduh PDF', nama: nama, ext: 'pdf', ket: ukuranB(blob.size), fn: function (n) { unduh(blob, n); } }); }

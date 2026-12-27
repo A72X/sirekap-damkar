@@ -130,10 +130,12 @@ var GAS=(function(SpreadsheetApp,DriveApp,DocumentApp,SlidesApp,MimeType,Propert
    daftar kejadian notifikasi, dan sumber kontak CRM.
    TIDAK ada rahasia di berkas ini. Semua rahasia ada di Script Properties.
    ========================================================================== */
-var APP_VERSI = '3.13.0';
+var APP_VERSI = '3.14.0';
 var APP_NAMA = 'SIREKAP DAMKAR';
 var SESI_JAM = 72;                       // masa berlaku sesi biasa, 3 hari
 var SESI_INGAT_HARI = 30;                // masa berlaku bila "Ingat saya" dicentang; diperpanjang otomatis selama dipakai
+var LOGIN_SALAH = 3;                      // sekian kali gagal masuk, lalu harus menunggu
+var LOGIN_JEDA = [1, 2, 3, 4, 5];         // lama menunggu (menit): kegagalan ke-3, ke-4, dan seterusnya; paling lama yang terakhir
 var HARI_PULIH = 30;                     // laporan terhapus bisa dipulihkan selama 30 hari
 
 var PERAN = { ADMIN: 'Admin', PIMPINAN: 'Pimpinan Regu', ANGGOTA: 'Anggota', RELAWAN: 'Relawan' };
@@ -153,6 +155,8 @@ var SCHEMA = {
   RIWAYAT_PDF: { pk: 'id_pdf', cols: ['id_pdf', 'jenis', 'periode', 'id_user', 'drive_file_id', 'drive_url', 'dibuat', 'nama', 'ukuran', 'id_kegiatan', 'oleh'], angka: ['ukuran'] },
   ARSIP_BERKAS: { pk: 'id', cols: ['id', 'id_user', 'judul', 'nama_file', 'ext', 'ukuran', 'sidik', 'drive_file_id', 'drive_url', 'dibuat'], angka: ['ukuran'] },
   KET_FOTO: { pk: 'id_kegiatan', cols: ['id_kegiatan', 'aktif', 'diubah', 'oleh'] },          // laporan yang keterangan fotonya dinyalakan; tulisannya sendiri di FOTO.keterangan
+  FOTO_EDIT: { pk: 'id_foto', cols: ['id_foto', 'id_kegiatan', 'asli_id', 'asli_file', 'asli_url', 'ubah', 'diubah', 'oleh'] },   // foto yang diedit: barisnya di FOTO memakai ID dan berkas baru, yang asli dicatat di sini
+  PERANGKAT: { pk: ['id_user', 'alat'], cols: ['id_user', 'alat', 'nama', 'masuk', 'terakhir', 'sejak', 'ingat'], angka: ['masuk', 'terakhir', 'sejak'] },
   SKP_MONITORING: { pk: ['id_user', 'periode'], cols: ['id_user', 'periode', 'jumlah_kegiatan', 'target', 'status', 'id_pdf'], angka: ['jumlah_kegiatan', 'target'] },
   SKP_CEK: { pk: ['id_user', 'periode'], cols: ['id_user', 'periode', 'hari', 'catatan', 'catatan_tgl', 'diubah', 'oleh'] },
   SKP_LIBUR: { pk: 'tanggal', cols: ['tanggal', 'jenis', 'oleh'] },
@@ -197,7 +201,7 @@ function semuaPeran_(l) { return { PIMPINAN: l, ANGGOTA: l, RELAWAN: l }; }
 function pimpinanSaja_(l) { return { PIMPINAN: l, ANGGOTA: 'tidak', RELAWAN: 'tidak' }; }
 var FITUR = [
   { id: 'laporan', label: 'Laporan & Live Preview', ikon: 'assignment', menu: ['input', 'daftar', 'pratinjau'], bawaan: semuaPeran_('crud'),
-    baca: ['lap.list', 'lap.get', 'foto.kecil', 'foto.ambil', 'bagi.orang', 'bagi.list', 'bagi.lap'], tulis: ['bagi.kirim', 'bagi.batal', 'lap.simpan', 'lap.hapus', 'lap.salin', 'lap.gagal', 'foto.cek', 'foto.unggah', 'foto.atur', 'foto.hapus'] },
+    baca: ['lap.list', 'lap.get', 'foto.kecil', 'foto.ambil', 'bagi.orang', 'bagi.list', 'bagi.lap'], tulis: ['bagi.kirim', 'bagi.batal', 'lap.simpan', 'lap.hapus', 'lap.salin', 'lap.gagal', 'foto.cek', 'foto.unggah', 'foto.atur', 'foto.hapus', 'foto.asli', 'foto.edit', 'foto.kembali', 'foto.sering'] },
   { id: 'pulih', label: 'Pulihkan laporan terhapus', ikon: 'restore', menu: [], bawaan: pimpinanSaja_('crud'), baca: ['lap.sampah'], tulis: ['lap.pulihkan'] },
   { id: 'peta', label: 'Peta lokasi kegiatan', ikon: 'map', menu: ['peta'], bawaan: semuaPeran_('baca'), baca: ['peta.data'], tulis: [] },
   { id: 'statistik', label: 'Statistik & grafik', ikon: 'bar_chart', menu: ['statistik'], bawaan: semuaPeran_('baca'), baca: ['stat.data'], tulis: [] },
@@ -832,22 +836,26 @@ function dataUrl_(blob) { return 'data:' + blob.getContentType() + ';base64,' + 
 
 /* ######## Auth.gs ######## */
 /* ==========================================================================
-   Auth.gs — login username + sandi, sesi HMAC tanpa penyimpanan, boot, akun saya.
+   Auth.gs — login username + sandi, sesi HMAC tanpa penyimpanan, daftar perangkat, boot, akun saya.
    ========================================================================== */
 function ruteAuth_() {
   return {
     'auth.login': { publik: true, tulis: 'mandiri', tanpaIngat: true, fn: apiLogin_ },
     'auth.boot': { bebas: true, cache: 120, harian: true, fn: apiBoot_ },
-    'auth.keluar': { bebas: true, tulis: true, fn: function (p, me) { _PERANGKAT = bersih_(p.perangkat, 80); log_(me, 'LOGOUT', '', 'Keluar dari aplikasi'); return true; } },
+    'auth.keluar': { bebas: true, tulis: true, fn: function (p, me, req) { var t = bacaToken_(req.token) || {}; _PERANGKAT = bersih_(p.perangkat, 80); if (t.s && !t.d) cabutPerangkat_(t.u, t.s); log_(me, 'LOGOUT', '', 'Keluar dari aplikasi'); return true; } },
+    'auth.perangkat': { bebas: true, tulis: true, tanpaIngat: true, fn: apiPerangkat_ },
+    'auth.perangkatKeluar': { bebas: true, tulis: true, tanpaIngat: true, fn: apiPerangkatKeluar_ },
     'auth.gantiSandi': { bebas: true, tulis: true, tanpaIngat: true, fn: apiGantiSandi_ },
     'akun.simpan': { tulis: 'mandiri', fn: apiAkunSimpan_ }
   };
 }
 
 /** ingat: 1 = "Ingat saya" (30 hari, diperpanjang), 0 = tidak diingat (berakhir 3 hari setelah masuk),
-    kosong = aturan lama (3 hari, diperpanjang): sesi sebelum v3.12 dan akses darurat. */
-function buatToken_(id, darurat, ingat) {
-  var now = Date.now(), t = { u: id, i: now, x: now + (ingat === 1 ? SESI_INGAT_HARI * 24 : SESI_JAM) * 3600e3, d: darurat ? 1 : 0 }; if (ingat === 1 || ingat === 0) t.g = ingat;
+    kosong = aturan lama (3 hari, diperpanjang): sesi sebelum v3.12 dan akses darurat.
+    alat: penanda perangkat, supaya satu perangkat bisa dikeluarkan tanpa mengganggu yang lain.
+    lama: token yang sedang dipakai, bila tokennya hanya ditambahi penanda perangkat dan masa berlakunya tidak berubah. */
+function buatToken_(id, darurat, ingat, alat, lama) {
+  var now = Date.now(), t = { u: id, i: lama ? lama.i : now, x: lama ? lama.x : now + (ingat === 1 ? SESI_INGAT_HARI * 24 : SESI_JAM) * 3600e3, d: darurat ? 1 : 0 }; if (ingat === 1 || ingat === 0) t.g = ingat; if (alat) t.s = alat;
   var body = Utilities.base64EncodeWebSafe(JSON.stringify(t)).replace(/=+$/, '');
   return body + '.' + hmac_(body);
 }
@@ -862,13 +870,15 @@ function bacaToken_(t) {
 /** Konteks pengguna. Akun dicek ke tabel USERS (dari cache), jadi penonaktifan langsung berlaku. */
 function penggunaDariToken_(token, sesi) {
   var t = bacaToken_(token); if (!t) return null;
-  if (sesi && t.g !== 0 && Date.now() - t.i > (t.g ? 24 : SESI_JAM / 2) * 3600e3) sesi.tokenBaru = buatToken_(t.u, t.d, t.g);
+  /* Diperpanjang dengan waktu mulai 1 menit ke belakang: perangkat yang dikeluarkan tepat saat itu tetap keluar. */
+  if (sesi && t.g !== 0 && Date.now() - t.i > (t.g ? 24 : SESI_JAM / 2) * 3600e3) sesi.tokenBaru = buatToken_(t.u, t.d, t.g, t.s, { i: Date.now() - 6e4, x: Date.now() + (t.g ? SESI_INGAT_HARI * 24 : SESI_JAM) * 3600e3 });
   if (t.d) {
     if (Number(prop_('REV_darurat', 0)) > t.i) return null;
     return lengkapiMe_({ id: 'DARURAT', nama: 'Akses Darurat', role: 'ADMIN', regu: '', jabatan: 'Akses darurat', username: prop_('EMERGENCY_USER', 'darurat'), wajibGanti: false });
   }
   var u = DB.get('USERS', t.u);
   if (!u || u.status_aktif !== 'YA' || (u.sesi_sejak || 0) > t.i) return null;
+  if (t.s && (cabutan_(t.u)[t.s] || 0) >= t.i) { if (sesi) throw galat_('AUTH_REQUIRED', 'Perangkat ini sudah dikeluarkan dari akun. Silakan masuk lagi.'); return null; }
   return meDari_(u);
 }
 function meDari_(u) {
@@ -876,31 +886,89 @@ function meDari_(u) {
 }
 function lengkapiMe_(me) { me.penuh = PERAN_PENUH.indexOf(me.role) > -1; me.akses = aksesSaya_(me); return me; }
 
-function bukaKunciLogin_(u) { CacheService.getScriptCache().remove('gagal_' + hashPendek_(lower_(u))); }
+/* ------------------------------------------------------------ salah sandi: 3 kali, lalu menunggu 1 sampai 5 menit
+   Dihitung per username, juga untuk username yang tidak ada, supaya jawabannya tidak membocorkan akun mana yang ada.
+   Hitungan kembali ke nol setelah berhasil masuk, sandi direset Admin, atau satu jam tanpa kegagalan. */
+function kunciGagal_(u) { return 'gagal_' + hashPendek_(lower_(u)); }
+function bukaKunciLogin_(u) { CacheX.hapus(kunciGagal_(u)); }
+function gagalLogin_(u) { var g = CacheX.get(kunciGagal_(u)); return g && typeof g === 'object' ? g : { n: Number(g) || 0, s: 0 }; }
+function galatTunggu_(detik, awal) { var m = Math.floor(detik / 60), d = detik % 60; return galat_('TERKUNCI', awal + ' Coba lagi dalam ' + [m ? m + ' menit' : '', d || !m ? d + ' detik' : ''].filter(String).join(' ') + '.', { tunggu: detik }); }
 function apiLogin_(p) {
   var u = lower_(p.username), sandi = String(p.sandi || '');
   if (!u || !sandi) throw galat_('VALIDATION', 'Isi username dan sandi.');
   _PERANGKAT = bersih_(p.perangkat, 80);
-  var c = CacheService.getScriptCache(), kg = 'gagal_' + hashPendek_(u), gagal = Number(c.get(kg) || 0);
-  if (gagal >= 5) throw galat_('TERKUNCI', 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.');
-  var tolak = function () { c.put(kg, String(gagal + 1), 900); throw galat_('LOGIN', 'Username atau sandi salah.' + (gagal >= 2 ? ' Sisa ' + (4 - gagal) + ' percobaan.' : '')); };
+  var g = gagalLogin_(u), sisa = Math.ceil((g.s - Date.now()) / 1000), alat = alatSah_(p.alat);
+  if (sisa > 0) throw galatTunggu_(sisa, 'Masuk ke akun ini dijeda karena sandi salah ' + g.n + ' kali.');
+  /* Dihitung gagal dulu sebelum sandinya diperiksa, lalu dihapus bila benar: banyak percobaan serentak tidak lolos dari hitungan. */
+  var hitung = function () { g.n++; g.s = g.n < LOGIN_SALAH ? 0 : Date.now() + LOGIN_JEDA[Math.min(g.n - LOGIN_SALAH, LOGIN_JEDA.length - 1)] * 6e4; CacheX.put(kunciGagal_(u), g, 3600); };
+  var tolak = function () { if (g.s) throw galatTunggu_(Math.ceil((g.s - Date.now()) / 1000), 'Username atau sandi salah ' + g.n + ' kali.'); throw galat_('LOGIN', 'Username atau sandi salah. Sisa ' + (LOGIN_SALAH - g.n) + ' percobaan.'); };
   if (u === lower_(prop_('EMERGENCY_USER')) && prop_('EMERGENCY_PASS_HASH')) {
-    if (!samaAman_(hashSandi_(sandi, prop_('EMERGENCY_SALT')), prop_('EMERGENCY_PASS_HASH'))) tolak();
-    c.remove(kg);
+    hitung(); if (!samaAman_(hashSandi_(sandi, prop_('EMERGENCY_SALT')), prop_('EMERGENCY_PASS_HASH'))) tolak();
+    bukaKunciLogin_(u);
     kunci_(function () { log_({ id: 'DARURAT', nama: 'Akses Darurat' }, 'LOGIN', '', 'Masuk memakai akses darurat'); });
     return { token: buatToken_('DARURAT', true), wajibGanti: false };
   }
   var akun = DB.all('USERS').filter(function (r) { return lower_(r.username) === u; })[0];
-  var h = hashSandi_(sandi, akun ? akun.salt : 'tidak-ada');                 // selalu dihitung agar waktu respons sama
+  hitung(); var h = hashSandi_(sandi, akun ? akun.salt : 'tidak-ada');       // selalu dihitung agar waktu respons sama
   if (!akun || !samaAman_(h, akun.sandi_hash)) tolak();
+  bukaKunciLogin_(u);
   if (akun.status_aktif !== 'YA') throw galat_('LOGIN', 'Akun Anda dinonaktifkan. Hubungi Admin.');
-  c.remove(kg);
+  var ingat = p.ingat === true ? 1 : p.ingat === false ? 0 : undefined;
   kunci_(function () {
     DB.update('USERS', akun.id_user, { login_terakhir: nowIso_() }, true);
     log_({ id: akun.id_user, nama: akun.nama }, 'LOGIN', '', 'Masuk ke aplikasi');
     if (akun.role === 'ADMIN' && /^https?:\/\//.test(String(p.url || '')) && setelan_('APP_URL') !== p.url) simpanSetelan_({ APP_URL: bersih_(p.url, 200) });
+    if (alat) try { var now = Date.now(); catatPerangkat_(akun.id_user, alat, { nama: bersih_(p.nama_alat, 80) || _PERANGKAT, masuk: now, terakhir: now, sejak: now, ingat: tandaIngat_(ingat) }); } catch (e) { console.error('perangkat: ' + e.message); }
   });
-  return { token: buatToken_(akun.id_user, false, p.ingat === true ? 1 : p.ingat === false ? 0 : undefined), wajibGanti: akun.wajib_ganti_sandi === 'YA' };
+  return { token: buatToken_(akun.id_user, false, ingat, alat), wajibGanti: akun.wajib_ganti_sandi === 'YA' };
+}
+
+/* ------------------------------------------------------------ perangkat yang masuk
+   Tabel PERANGKAT hanya daftar untuk dibaca pemilik akun. Yang memutus sesi adalah Script Property KELUAR_<id_user>
+   ({perangkat: waktu dikeluarkan}): sudah terbaca di setiap permintaan, jadi berlaku seketika tanpa memperlambat apa pun. */
+function alatSah_(a) { a = String(a || ''); return /^[\w-]{8,40}$/.test(a) ? a : ''; }
+function tandaIngat_(g) { return g === 1 ? 'YA' : g === 0 ? 'TIDAK' : ''; }
+function cabutan_(idUser) { var s = prop_('KELUAR_' + idUser); if (!s) return {}; try { return JSON.parse(s) || {}; } catch (e) { return {}; } }
+function cabutPerangkat_(idUser, alat) {
+  var m = cabutan_(idUser), now = Date.now(), o = {}; m[alat] = now;
+  Object.keys(m).filter(function (a) { return now - m[a] < (SESI_INGAT_HARI + 1) * 864e5; }).sort(function (a, b) { return m[b] - m[a]; }).slice(0, 150).forEach(function (a) { o[a] = m[a]; });   // sesi yang lebih tua dari 30 hari sudah berakhir sendiri
+  setProp_('KELUAR_' + idUser, JSON.stringify(o));
+}
+/** Kapan sesi terakhir di perangkat ini berakhir sendiri. Ditambah 1 hari karena "terakhir dipakai" dicatat tiap beberapa jam. */
+function habisPerangkat_(r) { return (r.ingat === 'TIDAK' ? r.sejak + SESI_JAM * 36e5 : r.terakhir + (r.ingat === 'YA' ? SESI_INGAT_HARI * 24 : SESI_JAM) * 36e5) + 864e5; }
+function catatPerangkat_(idUser, alat, isi) {
+  var t = 'PERANGKAT', k = idUser + '|' + alat, now = Date.now(); if (DB.get(t, k)) return DB.update(t, k, isi, true);
+  var baru = Object.assign({ id_user: idUser, alat: alat, nama: 'Perangkat', masuk: now, terakhir: now, sejak: now, ingat: '' }, isi), usang = DB.all(t).filter(function (r) { return habisPerangkat_(r) < now; })[0];
+  if (!usang) return DB.insert(t, [baru], true);
+  DB.update(t, pkBaris_(t, usang), baru, true); muatTabel_(t).idx = null;   // baris yang sudah tidak berlaku dipakai ulang, tabelnya tidak terus memanjang
+}
+function daftarPerangkat_(me, alat) {
+  var u = DB.get('USERS', me.id) || {}, m = cabutan_(me.id), now = Date.now();
+  return DB.cari('PERANGKAT', { id_user: me.id }).filter(function (r) { return r.alat === alat || (r.sejak >= (u.sesi_sejak || 0) && !((m[r.alat] || 0) >= r.sejak) && habisPerangkat_(r) > now); })
+    .sort(function (a, b) { return (b.alat === alat) - (a.alat === alat) || b.terakhir - a.terakhir; })
+    .map(function (r) { return { r: hashPendek_(r.alat), nama: r.nama, masuk: r.masuk, terakhir: r.terakhir, ingat: r.ingat === 'YA', ini: r.alat === alat }; });
+}
+/** Dipanggil aplikasi tiap beberapa jam di latar (mencatat "terakhir dipakai") dan saat daftarnya dibuka.
+    Sesi dari versi sebelumnya sekalian diberi penanda perangkat, jadi tidak ada yang harus masuk ulang. */
+function apiPerangkat_(p, me, req) {
+  var t = bacaToken_(req.token) || {}, alat = t.s || alatSah_(p.alat), out = {}; if (t.d || !t.u) return { rows: [], darurat: true }; if (!alat) return { rows: [] };
+  var ada = DB.get('PERANGKAT', me.id + '|' + alat), isi = { terakhir: Date.now(), ingat: tandaIngat_(t.g) }; if (p.nama_alat) isi.nama = bersih_(p.nama_alat, 80);
+  if (!ada || !t.s) isi.masuk = isi.sejak = t.i; catatPerangkat_(me.id, alat, isi);
+  if (!t.s) out.token = buatToken_(t.u, false, t.g, alat, t);
+  if (p.daftar) out.rows = daftarPerangkat_(me, alat);
+  return out;
+}
+function apiPerangkatKeluar_(p, me, req) {
+  var t = bacaToken_(req.token) || {}, out = {}; if (t.d || !t.u) throw galat_('VALIDATION', 'Akses darurat tidak punya daftar perangkat.');
+  _PERANGKAT = bersih_(p.perangkat, 80);
+  if (p.semua) {                                                 // juga mengeluarkan sesi versi lama yang belum tercatat di daftar
+    var alat = t.s || alatSah_(p.alat); DB.update('USERS', me.id, { sesi_sejak: Date.now() }, true); Utilities.sleep(2);
+    out.token = buatToken_(me.id, false, t.g, alat); if (alat) catatPerangkat_(me.id, alat, { terakhir: Date.now(), sejak: Date.now(), ingat: tandaIngat_(t.g) });
+    log_(me, 'AKUN', me.nama, 'Mengeluarkan semua perangkat lain'); out.rows = daftarPerangkat_(me, alat); return out;
+  }
+  var r = DB.cari('PERANGKAT', { id_user: me.id }).filter(function (x) { return hashPendek_(x.alat) === String(p.r || ''); })[0]; if (!r) throw galat_('NOT_FOUND', 'Perangkat tidak ditemukan. Mungkin sudah keluar.');
+  if (r.alat === t.s) throw galat_('VALIDATION', 'Ini perangkat yang sedang Anda pakai. Gunakan tombol Keluar.');
+  cabutPerangkat_(me.id, r.alat); log_(me, 'AKUN', me.nama, 'Mengeluarkan perangkat ' + r.nama); out.rows = daftarPerangkat_(me, t.s); return out;
 }
 
 function apiBoot_(p, me) {
@@ -927,7 +995,8 @@ function apiGantiSandi_(p, me, req) {
   log_(me, 'AKUN', me.nama, 'Mengganti sandi sendiri');
   Utilities.sleep(2);
   var t = bacaToken_(req && req.token) || {};
-  return { token: buatToken_(me.id, false, t.g) };              // sesi di perangkat lain berakhir, perangkat ini lanjut dengan pilihan "Ingat saya" yang sama
+  if (t.s) catatPerangkat_(me.id, t.s, { terakhir: Date.now(), sejak: Date.now() });
+  return { token: buatToken_(me.id, false, t.g, t.s) };              // sesi di perangkat lain berakhir, perangkat ini lanjut dengan pilihan "Ingat saya" yang sama
 }
 
 function apiAkunSimpan_(p, me) {
@@ -947,7 +1016,7 @@ function apiAkunSimpan_(p, me) {
 
 /* ######## Laporan.gs ######## */
 /* ==========================================================================
-   Laporan.gs — input laporan, unggah foto yang bisa dilanjutkan (resumable),
+   Laporan.gs — input laporan, unggah foto yang bisa dilanjutkan (resumable), edit foto,
    daftar, salin, hapus/pulihkan, peta, statistik, ringkasan dashboard.
    ========================================================================== */
 function ruteLaporan_() {
@@ -958,6 +1027,7 @@ function ruteLaporan_() {
     'lap.gagal': { tulis: true, fn: apiLapGagal_ },
     'foto.cek': { tulis: 'mandiri', tanpaIngat: true, fn: apiFotoCek_ }, 'foto.unggah': { tulis: 'mandiri', tanpaIngat: true, fn: apiFotoUnggah_ },
     'foto.atur': { tulis: true, fn: apiFotoAtur_ }, 'foto.hapus': { tulis: true, fn: apiFotoHapus_ },
+    'foto.asli': { fn: apiFotoAsli_ }, 'foto.edit': { tulis: 'mandiri', tanpaIngat: true, fn: apiFotoEdit_ }, 'foto.kembali': { tulis: true, fn: apiFotoKembali_ }, 'foto.sering': { cache: true, fn: apiFotoSering_ },
     'foto.kecil': { fn: apiFotoKecil_ }, 'foto.ambil': { fn: apiFotoAmbil_ },
     'peta.data': { cache: true, fn: apiPeta_ }, 'stat.data': { cache: true, harian: true, fn: apiStat_ }
   };
@@ -1035,7 +1105,7 @@ function apiLapGet_(p, me) {
   return Object.assign(ringkasKg_(r, nama), {
     milik: me.penuh || r.id_user === me.id, uraian: r.uraian, lat: r.lat, lng: r.lng, dibuat: r.dibuat, diubah: r.diubah, idpdf: r.id_pdf,
     pelapor: { nama: u.nama || nama[r.id_user], nrp: u.nrp || '', jabatan: u.jabatan || '' }, komandan: komandan ? { nama: komandan.nama, nrp: komandan.nrp, jabatan: komandan.jabatan } : null,
-    ketFoto: (DB.get('KET_FOTO', p.id) || {}).aktif === 'YA', foto: foto.map(function (f) { return { id: f.id_foto, urutan: f.urutan, ukuran: f.ukuran_tampil || '50', aktif: f.aktif !== 'TIDAK', ket: f.keterangan }; })
+    ketFoto: (DB.get('KET_FOTO', p.id) || {}).aktif === 'YA', foto: foto.map(function (f) { return { id: f.id_foto, urutan: f.urutan, ukuran: f.ukuran_tampil || '50', aktif: f.aktif !== 'TIDAK', ket: f.keterangan, edit: DB.get('FOTO_EDIT', f.id_foto) ? 1 : undefined }; })
   });
 }
 
@@ -1076,13 +1146,15 @@ function apiLapSimpan_(p, me) {
 /* ------------------------------------------------------------ foto: potongan disimpan sementara di cache 6 jam */
 function apiFotoCek_(p, me) {
   kegiatan_(p.id_kegiatan, me);
-  var f = DB.get(tabelTahun_('FOTO', tahunId_(p.id_kegiatan)), p.id_foto);
-  return { selesai: !!f, ada: f ? [] : (CacheX.get('ptgm_' + p.id_foto) || []) };
+  var f = fotoAda_(tabelTahun_('FOTO', tahunId_(p.id_kegiatan)), p.id_foto);
+  return { selesai: f, ada: f ? [] : (CacheX.get('ptgm_' + p.id_foto) || []) };
 }
+/** Foto dengan ID ini sudah tersimpan, termasuk bila sesudah itu diedit (ID-nya berganti). */
+function fotoAda_(tf, id) { return !!DB.get(tf, id) || DB.cari('FOTO_EDIT', { asli_id: id }).length > 0; }
 function apiFotoUnggah_(p, me) {
   var kg = kegiatan_(p.id_kegiatan, me), th = tahunId_(p.id_kegiatan), tf = tabelTahun_('FOTO', th), id = String(p.id_foto || '');
   if (!/^[\w-]{8,60}$/.test(id)) throw galat_('VALIDATION', 'ID foto tidak sah.');
-  if (DB.get(tf, id)) return { selesai: true };                  // sudah pernah tersimpan: tidak digandakan
+  if (fotoAda_(tf, id)) return { selesai: true };                // sudah pernah tersimpan: tidak digandakan
   var dari = Math.min(Math.max(Number(p.dari) || 1, 1), 60), ke = Number(p.ke) || 0, data = String(p.data || '');
   if (dari > 1) {
     if (!CacheX.put('ptg_' + id + '_' + ke, data, 21600)) throw galat_('SERVER_BUSY', 'Penyimpanan sementara penuh. Mencoba ulang…');
@@ -1100,7 +1172,7 @@ function apiFotoUnggah_(p, me) {
   var file = folderAnggota_(kg.id_user, kg.tanggal, 'Foto').createFile(Utilities.newBlob(bytes, png ? 'image/png' : 'image/jpeg', nama));   // di luar kunci: lambat
   if (p.kecil) CacheX.put('th_' + id, String(p.kecil).slice(0, 60000), 21600);
   return kunci_(function () {
-    if (DB.get(tf, id)) { file.setTrashed(true); return { selesai: true }; }
+    if (fotoAda_(tf, id)) { file.setTrashed(true); return { selesai: true }; }
     DB.insert(tf, [{ id_foto: id, id_kegiatan: p.id_kegiatan, drive_file_id: file.getId(), drive_url: file.getUrl(), urutan: urutan, ukuran_tampil: '50', aktif: 'YA', status_unggah: 'Terkirim', dibuat: nowIso_(), keterangan: bersih_(p.keterangan, 200) }]);
     var k = DB.get(tabelTahun_('KEGIATAN', th), p.id_kegiatan), n = (k.jumlah_foto || 0) + 1;
     DB.update(tabelTahun_('KEGIATAN', th), p.id_kegiatan, { jumlah_foto: n, foto_target: Math.max(n, k.foto_target || 0), status_unggah: n >= (k.foto_target || 0) ? 'Terkirim' : 'Antrean', foto_utama: urutan === 1 || !k.foto_utama ? id : k.foto_utama });
@@ -1125,10 +1197,55 @@ function apiFotoAtur_(p, me) {
 function apiFotoHapus_(p, me) {
   var kg = kegiatan_(p.id_kegiatan, me), th = tahunId_(p.id_kegiatan), tf = tabelTahun_('FOTO', th), f = DB.get(tf, p.id_foto);
   if (!f || f.id_kegiatan !== p.id_kegiatan) throw galat_('NOT_FOUND', 'Foto tidak ditemukan.');
-  DB.hapus(tf, [p.id_foto]); buangBerkasKita_(p.id_foto, f.drive_file_id);
+  DB.hapus(tf, [p.id_foto]); buangFoto_(f);
   var sisa = DB.cari(tf, { id_kegiatan: p.id_kegiatan }).sort(function (a, b) { return a.urutan - b.urutan; });
   DB.update(tabelTahun_('KEGIATAN', th), p.id_kegiatan, { jumlah_foto: sisa.length, foto_target: sisa.length, status_unggah: 'Terkirim', foto_utama: sisa[0] ? sisa[0].id_foto : '' });
   log_(me, 'HAPUS', judulKg_(kg), 'Menghapus 1 foto'); return sisa.length;
+}
+/** Buang berkas foto ke Sampah Drive, beserta berkas aslinya bila foto ini pernah diedit. */
+function buangFoto_(f) { var e = DB.get('FOTO_EDIT', f.id_foto); buangBerkasKita_(f.id_foto, f.drive_file_id); if (e) { buangBerkasKita_(e.asli_id, e.asli_file); DB.hapus('FOTO_EDIT', [f.id_foto]); } }
+
+/* ------------------------------------------------------------ edit foto: putar, potong, samarkan (gambarnya diolah di browser)
+   Hasilnya disimpan sebagai berkas baru dan fotonya mendapat ID baru, jadi HP lain tidak memakai gambar lama yang tersimpan di sana.
+   Berkas aslinya tidak disentuh, dicatat di FOTO_EDIT, dan hanya bisa dibuka oleh yang berhak mengubah laporan. */
+function fotoEdit_(p, me) { kegiatan_(p.id_kegiatan, me); var f = DB.get(tabelTahun_('FOTO', tahunId_(p.id_kegiatan)), String(p.id_foto || '')); if (!f || f.id_kegiatan !== p.id_kegiatan) throw galat_('NOT_FOUND', 'Foto ini sudah diubah atau dihapus dari perangkat lain. Muat ulang halaman.'); return f; }
+function apiFotoAsli_(p, me) { var f = fotoEdit_(p, me), e = DB.get('FOTO_EDIT', f.id_foto); return { data: dataUrl_(DriveApp.getFileById(e ? e.asli_file : f.drive_file_id).getBlob()), ubah: e ? e.ubah : '' }; }
+function apiFotoEdit_(p, me) {
+  var kg = kegiatan_(p.id_kegiatan, me), th = tahunId_(p.id_kegiatan), tf = tabelTahun_('FOTO', th), baru = String(p.id_baru || ''), jadi, lama = '';
+  if (!/^e[\w-]{8,60}$/.test(baru)) throw galat_('VALIDATION', 'ID foto tidak sah.');
+  jadi = DB.get('FOTO_EDIT', baru); if (jadi && jadi.id_kegiatan === p.id_kegiatan) return { id: baru };      // permintaan yang diulang karena sinyal putus
+  var f = fotoEdit_(p, me); if (/^mig-/.test(f.id_foto) && (DB.get('MIGRASI_BERKAS', f.id_foto) || {}).file_id !== f.drive_file_id) throw galat_('VALIDATION', 'Foto ini belum disalin dari aplikasi lama. Selesaikan migrasinya dulu, lalu edit.');
+  var blob = blobDariData_(p.data, kg.tanggal + '_' + kg.jenis_kegiatan.replace(/[^\w]+/g, '-').slice(0, 50) + '_' + ('0' + f.urutan).slice(-2) + '_edit_' + baru.slice(-6) + '.jpg'), b = blob.getBytes();
+  if ((b[0] & 255) !== 0xFF || (b[1] & 255) !== 0xD8) throw galat_('VALIDATION', 'Hasil edit bukan foto JPG.'); if (b.length > 8 * 1024 * 1024) throw galat_('VALIDATION', 'Foto terlalu besar (maksimal 8 MB).');
+  var file = folderAnggota_(kg.id_user, kg.tanggal, 'Foto').createFile(blob);          // di luar kunci: lambat
+  if (p.kecil) CacheX.put('th_' + baru, String(p.kecil).slice(0, 60000), 21600);
+  try {
+    kunci_(function () {
+      if (DB.get('FOTO_EDIT', baru)) { file.setTrashed(true); return; }
+      var g = fotoEdit_(p, me), e = DB.get('FOTO_EDIT', g.id_foto), isi = { id_foto: baru, id_kegiatan: p.id_kegiatan, asli_id: e ? e.asli_id : g.id_foto, asli_file: e ? e.asli_file : g.drive_file_id, asli_url: e ? e.asli_url : g.drive_url, ubah: String(p.ubah || '').slice(0, 8000), diubah: nowIso_(), oleh: me.id };
+      lama = e ? g.drive_file_id : ''; if (e) DB.hapus('FOTO_EDIT', [e.id_foto]); DB.insert('FOTO_EDIT', [isi]);
+      gantiIdFoto_(kg, tf, g.id_foto, { id_foto: baru, drive_file_id: file.getId(), drive_url: file.getUrl() }); log_(me, 'UBAH', judulKg_(kg), 'Mengedit 1 foto');
+    });
+  } catch (er) { try { file.setTrashed(true); } catch (x) { } throw er; }
+  if (lama) try { DriveApp.getFileById(lama).setTrashed(true); } catch (x) { }          // hasil edit sebelumnya; yang asli tetap ada
+  return { id: baru };
+}
+function apiFotoKembali_(p, me) {
+  var kg = kegiatan_(p.id_kegiatan, me), f = fotoEdit_(p, me), e = DB.get('FOTO_EDIT', f.id_foto), buang = f.drive_file_id; if (!e) return { id: f.id_foto };
+  gantiIdFoto_(kg, tabelTahun_('FOTO', tahunId_(p.id_kegiatan)), f.id_foto, { id_foto: e.asli_id, drive_file_id: e.asli_file, drive_url: e.asli_url }); DB.hapus('FOTO_EDIT', [p.id_foto]);
+  log_(me, 'UBAH', judulKg_(kg), 'Mengembalikan 1 foto ke aslinya'); try { DriveApp.getFileById(buang).setTrashed(true); } catch (x) { }
+  return { id: e.asli_id };
+}
+/** Baris fotonya tetap satu dan tetap di tempatnya (urutan, lebar, keterangan), hanya berganti ID dan berkas. */
+function gantiIdFoto_(kg, tf, id, isi) {
+  DB.update(tf, id, isi); muatTabel_(tf).idx = null;
+  if (kg.foto_utama === id) DB.update(tabelTahun_('KEGIATAN', tahunId_(kg.id_kegiatan)), kg.id_kegiatan, { foto_utama: isi.id_foto });
+}
+/** Keterangan yang paling sering dipakai di laporan yang boleh dilihat orang ini, untuk pilihan cepat saat menulis. */
+function apiFotoSering_(p, me) {
+  var th = tahunRentang_(), lap = {}, m = {}; semuaKegiatan_(th, me).forEach(function (r) { lap[r.id_kegiatan] = r.tanggal; });
+  th.forEach(function (t) { DB.all(tabelTahun_('FOTO', t)).forEach(function (f) { var k = String(f.keterangan || '').replace(/\s+/g, ' ').trim(); if (k.length < 4 || !lap[f.id_kegiatan]) return; var x = m[k.toLowerCase()] = m[k.toLowerCase()] || { t: k, l: {}, w: '' }; x.l[f.id_kegiatan] = 1; if (lap[f.id_kegiatan] > x.w) x.w = lap[f.id_kegiatan]; }); });
+  return Object.keys(m).map(function (k) { return { t: m[k].t, n: Object.keys(m[k].l).length, w: m[k].w }; }).sort(function (a, b) { return b.n - a.n || (a.w < b.w ? 1 : a.w > b.w ? -1 : 0); }).slice(0, 12).map(function (x) { return x.t; });          // dihitung per laporan: satu keterangan di 20 foto tetap satu kali
 }
 /* Foto privat di Drive: disajikan lewat server, lalu disimpan browser sehingga hanya diunduh sekali. */
 function fotoMilik_(idf, idk, me) { kegiatanBaca_(idk, me); var f = DB.get(tabelTahun_('FOTO', tahunId_(idk)), idf); if (!f || f.id_kegiatan !== idk) throw galat_('NOT_FOUND', 'Foto tidak ditemukan.'); return f; }
@@ -1175,7 +1292,7 @@ function bersihkanTerhapus_() {
       var t = tabelTahun_('KEGIATAN', th), tf = tabelTahun_('FOTO', th);
       DB.cari(t, { dihapus: 'YA' }).filter(function (r) { return r.waktu_hapus && r.waktu_hapus < batas; }).slice(0, 40).forEach(function (r) {
         var foto = DB.cari(tf, { id_kegiatan: r.id_kegiatan });
-        foto.forEach(function (f) { buangBerkasKita_(f.id_foto, f.drive_file_id); });
+        foto.forEach(buangFoto_);
         DB.hapus(tf, foto.map(function (f) { return f.id_foto; })); DB.hapus('KET_FOTO', [r.id_kegiatan]); DB.update(t, r.id_kegiatan, { dihapus: 'PERMANEN' });
       });
     });
@@ -3125,6 +3242,8 @@ GAS.jalan(function (A) {
     var bg = [], ambilOrang = function (u, n) { return daftar.filter(function (r) { return r.u[0] === u; }).slice(-1 - n)[0].k; };
     [['BUDI', 'ANDI', 0, 'Mohon dicek jumlah fotonya.', 14, 'TIDAK'], ['SITI', 'ANDI', 0, '', 260, 'TIDAK'], ['DEWI', 'ANDI', 0, 'Untuk bahan rekap regu.', 1500, 'YA'], ['ANDI', 'BUDI', 0, 'Siap untuk diperiksa.', 40, 'TIDAK'], ['ANDI', 'SITI', 1, '', 300, 'YA'], ['SITI', 'ADMIN', 1, 'Tolong diarsipkan.', 75, 'TIDAK']].forEach(function (b, i) { bg.push({ id: 'BGK-D' + i, id_kegiatan: ambilOrang(b[0], b[2]).id_kegiatan, id_dari: 'USR-' + b[0], id_untuk: 'USR-' + b[1], pesan: b[3], waktu: jam(b[4]), dibaca: b[5] }); }); D.insert('BAGIKAN', bg);
     D.insert('BANNER', [['BNR-DEMO1', 'Periksa alat sebelum piket', 'Halo {nama}, cek tekanan selang dan APD dulu. Utamakan keselamatan.', 'biru', 'SEMUA', '[]', 30], ['BNR-DEMO2', 'Apel gabungan hari Senin', 'Kumpul pukul 07.00 di halaman mako. Seragam lengkap.', 'ambar', 'REGU', '["Regu A","Regu B"]', 200], ['BNR-DEMO3', 'Selamat, {nama}!', 'Anda petugas dengan laporan terlengkap bulan ini.', 'hijau', 'ORANG', '["USR-ANDI"]', 900]].map(function (b) { return { id: b[0], judul: b[1], isi: b[2], warna: b[3], gambar_id: '', sasaran: b[4], daftar: b[5], mulai: '', selesai: '', aktif: 'YA', dibuat: jam(b[6]), oleh: 'Admin Posko' }; }));
+    /* Dua perangkat contoh per akun, supaya daftar "Perangkat yang masuk" di demo ada isinya. */
+    D.insert('PERANGKAT', [].concat.apply([], D.all('USERS').map(function (u) { return [['contoh-laptop', 'Komputer Windows · Chrome', 5, 1], ['contoh-iphone', 'iPhone · Safari', 12, 3]].map(function (x) { var j = 864e5, now = Date.now(); return { id_user: u.id_user, alat: x[0], nama: x[1], masuk: now - x[2] * j, terakhir: now - x[3] * j, sejak: now - x[2] * j, ingat: 'YA' }; }); })), true);
     D.insert('NOTIFIKASI', [['LAPORAN_BARU', 'Laporan Baru', 'Regu C - Evakuasi ular dari saluran air sekolah', 1500, 'daftar'], ['DRIVE_PENUH', 'Penyimpanan Drive Hampir Penuh', '88% dari 15 GB', 130, 'arsip'], ['PDF_DRIVE', 'PDF Terkirim ke Drive', 'SKP Andi Pratama bulan ini', 62, 'arsip'], ['UNGGAH_GAGAL', 'Unggah Gagal Berulang', '3 foto tertunda - Andi Pratama', 18, 'daftar'], ['LAPORAN_BARU', 'Laporan Baru', akh.regu + ' - ' + (akh.uraian.split('.')[0] || akh.jenis_kegiatan), 5, 'pratinjau?id=' + akh.id_kegiatan]].map(function (n, i) { return { id: 'NTF-D' + i, waktu: jam(n[3]), jenis: n[0], judul: n[1], pesan: n[2], tautan: n[4] }; })); D.update('USERS', 'USR-ADMIN', { notif_dibaca_sampai: jam(90) });
     var LG = [['ANDI', 'LOGIN', '', 'Masuk ke aplikasi', 300], ['ANDI', 'UNGGAH', 'Penanganan pohon tumbang', 'Mengirim laporan Penyelamatan dengan 4 foto', 290], ['BUDI', 'DRIVE', 'Rekap ' + bl, 'Mengirim PDF ke Google Drive', 240], ['ADMIN', 'AKUN', 'Rina Wati', 'Menambahkan anggota baru', 200], ['SITI', 'SALIN', 'Sosialisasi penggunaan APAR untuk siswa', 'Menyalin laporan', 150], ['BUDI', 'HAPUS', 'Patroli malam kawasan pasar', 'Menghapus laporan', 90], ['ADMIN', 'RESET SANDI', 'Rizky Hidayat', 'Mereset sandi anggota', 60], ['SITI', 'LOGOUT', '', 'Keluar dari aplikasi', 30], ['HENDRA', 'LOGIN', '', 'Masuk ke aplikasi', 12]]; D.tambahLog(A.tahun('LOGS', th), LG.map(function (l) { var u = U.filter(function (x) { return x[0] === l[0]; })[0]; return { waktu: jam(l[4]), id_user: 'USR-' + l[0], nama: u[1], aksi: l[1], target: l[2], detail: l[3], perangkat: 'Android · Chrome' }; }));
     var pj = function (id, j, p, u, n, m) { var f = G.DriveApp.createFolder('PDF').createFile(A.Utilities.newBlob('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>', 'application/pdf', n)); return { id_pdf: id, jenis: j, periode: p, id_user: u, drive_file_id: f.getId(), drive_url: f.getUrl(), dibuat: jam(m), nama: n, ukuran: 1900000 + acak(2400000) }; }, bn = function (p) { return ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'][Number(p.slice(5)) - 1] + ' ' + p.slice(0, 4); }, l1 = A.geser(bl, -1);

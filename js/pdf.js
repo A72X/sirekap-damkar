@@ -56,10 +56,22 @@ var Pdf = {
         selesai: function (judul) { doc.setTitle(s.aman(judul || '')); doc.setCreator('SIREKAP DAMKAR'); return doc.save().then(function (b) { return new Blob([b], { type: 'application/pdf' }); }); } };
       d.halaman(); return d; }); });
   },
+  /** Sisi terpanjang foto pada PDF ukuran Kecil, menurut jumlah foto per baris. Cukup tajam di layar HP, sekitar seperempat ukuran Tajam. */
+  KECIL: { 1: 1100, 2: 720, 3: 540, 4: 440 }, MUTU_KECIL: .6, DRIVE: 20971520,
+  /** Foto siap tempel. Tajam = apa adanya, kecuali yang belum tegak atau jenisnya tidak dikenal PDF (foto hasil migrasi). */
+  siapkan: function (src, n, kecil) {
+    var ok = /^data:image\/(jpe?g|png);/.test(src) && Gambar.arah(src) === 1; if (ok && !kecil) return Promise.resolve(src);
+    return Gambar.img(src).then(function (i) { var c = Gambar.kanvas(i, kecil ? Pdf.KECIL[n] || 720 : 2400), d = c.toDataURL('image/jpeg', kecil ? Pdf.MUTU_KECIL : .86); return ok && d.length >= src.length ? src : d; }, function () { return src; });
+  },
+  /** PDF yang terlalu besar untuk Drive ditawarkan dalam ukuran Kecil. Hasil: PDF yang dikirim, atau null bila dibatalkan. */
+  muatDrive: function (bl, buatKecil) {
+    if (bl.size <= Pdf.DRIVE) return Promise.resolve(bl); return buatKecil().then(function (k) { Layar.tutup(); if (k.size > Pdf.DRIVE) throw new GalatApi('BESAR', 'PDF ini ' + ukuranB(bl.size) + ', dan ukuran Kecil pun masih ' + ukuranB(k.size) + '. Paling besar 20 MB untuk Drive. Unduh PDF-nya, atau kurangi fotonya.');
+      return tanya('Kirim ukuran Kecil?', 'PDF ini ' + ukuranB(bl.size) + ', padahal paling besar 20 MB untuk Drive. Ukuran Kecil hanya ' + ukuranB(k.size) + ' dan tetap jelas dibaca di layar.', 'Kirim ukuran Kecil').then(function (y) { return y ? k : null; }); });
+  },
   /** Laporan: kop satu baris di tengah, garis, lalu foto (dan keterangannya bila f.ket diisi), tanpa nomor laporan dan tanpa nomor halaman. */
-  laporan: function (judul, foto) {
+  laporan: function (judul, foto, kecil) {
     var s = this, kop = s.aman(Sesi.boot.set.KOP_PDF || Susun.KOP_BAWAAN).replace(/\s+/g, ' '); return this.siap().then(function () { return s.baru(); }).then(function (d) {
-      return foto.reduce(function (p, f) { return p.then(function (a) { return d.gambar(f.src).then(function (g) { a.push({ g: g, r: g.width / g.height, n: Susun.per(f.ukuran), gr: f.gr, ket: f.ket }); return a; }, function () { return a; }); }); }, Promise.resolve([])).then(function (a) {
+      return foto.reduce(function (p, f) { return p.then(function (a) { return s.siapkan(f.src, Susun.per(f.ukuran), kecil).then(d.gambar).then(function (g) { a.push({ g: g, r: g.width / g.height, n: Susun.per(f.ukuran), gr: f.gr, ket: f.ket }); return a; }, function () { return a; }); }); }, Promise.resolve([])).then(function (a) {
         Susun.halaman(a).forEach(function (hal, n) { if (n) d.halaman(); else { var z = Susun.ukuranKop(kop); d.tulis(kop, d.W / 2, d.H - Susun.M - z, z, { b: 1, c: 1 }); d.kotak(Susun.M, d.H - Susun.GARIS.y - Susun.GARIS.t, d.W - Susun.M * 2, Susun.GARIS.t, '#000000'); }
           hal.forEach(function (k) { d.hal.drawImage(a[k.i].g, { x: k.x, y: d.H - k.y - k.h, width: k.w, height: k.h }); (k.b || []).forEach(function (t, j) { d.tulis(t, k.x + k.w / 2, d.H - k.by - j * Susun.LD - 9.3, Susun.Z, { c: 1 }); }); }); });
         return d.selesai(judul); }); });
