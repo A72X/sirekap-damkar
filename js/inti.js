@@ -3,7 +3,7 @@
    sesi, penyimpanan offline (IndexedDB), gambar, dan router instan.
    ========================================================================== */
 'use strict';
-var VERSI = '3.11.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
+var VERSI = '3.12.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
 /* ------------------------------------------------------------ utilitas */
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -157,15 +157,19 @@ function T(a, p, o) { return API.panggil(a, p, o); }
 /* ------------------------------------------------------------ sesi */
 var Sesi = {
   id: '', boot: null, me: null,
-  mulai: function () { API.token = bacaL('token', ''); this.id = bacaL('uid', ''); var b = API.token && this.id && bacaL('boot_' + this.id, null); if (b) { this.pasang(b, true); Data.pulihkan(); } return !!API.token; },
+  /* "Ingat saya" tidak dicentang: penanda ini hilang saat browser ditutup, lalu sesinya ikut dihapus (juga di tab baru). sessionStorage = cadangan bila cookie diblokir. */
+  tanda: function (pasang) { var k = 'sd_buka', ada = false; try { if (pasang) document.cookie = k + '=1; path=' + location.pathname.replace(/[^\/]*$/, '') + '; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); ada = document.cookie.indexOf(k + '=1') > -1; } catch (e) { } try { if (pasang) sessionStorage.setItem(k, '1'); ada = ada || sessionStorage.getItem(k) === '1'; } catch (e) { } return ada; },
+  /** Laporan yang masih menunggu dikirim (IndexedDB "antrean") tidak ikut terhapus. */
+  sekaliPakai: function () { if (!bacaL('sekali', 0) || !bacaL('token', '')) return; if (this.tanda()) return this.tanda(true); this.id = bacaL('uid', ''); this.hapus(); Gambar.bersih(); },
+  mulai: function () { this.sekaliPakai(); API.token = bacaL('token', ''); this.id = bacaL('uid', ''); var b = API.token && this.id && bacaL('boot_' + this.id, null); if (b) { this.pasang(b, true); Data.pulihkan(); } return !!API.token; },
   gantiToken: function (t) { API.token = t; simpanL('token', t); },
   pasang: function (b, dariSimpanan) { this.boot = b; this.me = b.me; this.id = b.me.id; if (!dariSimpanan) { b._t = Date.now(); simpanL('uid', this.id); simpanL('boot_' + this.id, b); } if (Shell.siap) Shell.perbarui(); if (window.Logo && b.set) Logo.cek(b.set.LOGO_V); },
-  masuk: function (u, s) { var t = this, awal = Router.tujuanAwal(), h = Halaman[awal.id], d = h && h.muat ? h.muat(awal.q) : []; Data.bersih(); return T('auth.login', { username: u, sandi: s, perangkat: perangkat(), url: location.origin + location.pathname.replace(/[^\/]*$/, '') }, { lengkap: true, sesudah: [['auth.boot', {}]].concat(d.slice(0, 4)), ulang: 1 }).then(function (r) { t.gantiToken(r.data.token); var b = r.sesudah && r.sesudah[0]; if (b && b.ok) return b.data; return T('auth.boot').then(function (x) { t.pasang(x); return x; }); }).then(function (b) { Antrean.proses(); if (window.Skp) Skp.muatTunda(); return b; }); },
+  masuk: function (u, s, ingat) { var t = this, awal = Router.tujuanAwal(), h = Halaman[awal.id], d = h && h.muat ? h.muat(awal.q) : []; Data.bersih(); return T('auth.login', { username: u, sandi: s, ingat: ingat !== false, perangkat: perangkat(), url: location.origin + location.pathname.replace(/[^\/]*$/, '') }, { lengkap: true, sesudah: [['auth.boot', {}]].concat(d.slice(0, 4)), ulang: 1 }).then(function (r) { simpanL('ingat', ingat === false ? 0 : 1); simpanL('sekali', ingat === false ? 1 : null); if (ingat === false) t.tanda(true); t.gantiToken(r.data.token); var b = r.sesudah && r.sesudah[0]; if (b && b.ok) return b.data; return T('auth.boot').then(function (x) { t.pasang(x); return x; }); }).then(function (b) { if (b.me.id !== 'DARURAT') simpanL('uname', b.me.username || u); Antrean.proses(); if (window.Skp) Skp.muatTunda(); return b; }); },
   segarkan: function (paksa) { if (!API.token || (!paksa && this._t && Date.now() - this._t < 20000)) return Promise.resolve(); this._t = Date.now(); return API.panggil('auth.boot', {}, { diam: true, ulang: 0 }).then(function (b) { var ubah = hashData([b.menu, b.me, b.set, b.banner]) !== hashData(Sesi.boot ? [Sesi.boot.menu, Sesi.boot.me, Sesi.boot.set, Sesi.boot.banner] : 0), h = hashData(b.ringkas) !== hashData(Sesi.boot && Sesi.boot.ringkas), nb = Sesi.boot ? (b.notif || 0) - (Sesi.boot.notif || 0) : 0; Sesi.pasang(b); if (nb > 0) Lonceng.kabari(nb); if (ubah && Router.kini && !Sesi.boleh(Router.kini.id)) { roti('Hak akses Anda berubah. Menu ini tidak tersedia lagi.', 'err'); Router.ganti('beranda'); } else if ((ubah || h) && Router.kini && Router.kini.id === 'beranda') Router.segarkanDiam(); }).catch(function () { }); },
   /** Aturan peran tiap halaman: bebas, khusus Admin, atau dari daftar menu kiriman server. Yang tidak punya aturan ditolak. */
   boleh: function (menu) { var ada = Object.prototype.hasOwnProperty, h = ada.call(Halaman, menu) && Halaman[menu], m = this.boot && this.boot.menu; if (!h || !this.me) return false; if (h.bebas) return true; if (h.admin) return this.me.role === 'ADMIN'; return !!m && ada.call(m, h.menu || menu) && !!m[h.menu || menu]; },
   hak: function (f, butuh) { var l = this.me && this.me.akses ? this.me.akses[f] : 'tidak'; return butuh === 'baca' ? l !== 'tidak' : l === 'crud'; },
-  hapus: function () { simpanL('token', null); simpanL('boot_' + this.id, null); simpanL('data_' + this.id, null); simpanL('uid', null); API.token = ''; this.boot = this.me = null; this.id = ''; Data.bersih(); Shell.siap = false; },
+  hapus: function () { simpanL('token', null); simpanL('boot_' + this.id, null); simpanL('data_' + this.id, null); simpanL('uid', null); simpanL('sekali', null); simpanL('gabung', null); API.token = ''; this.boot = this.me = null; this.id = ''; Data.bersih(); Shell.siap = false; if (Simpanan.daftar) delete Simpanan.daftar.pl; },
   berakhir: function (p) { if (!API.token) return; Layar.tutup(); this.hapus(); roti(p || 'Sesi berakhir. Silakan masuk lagi.', 'err'); Router.ke('masuk'); },
   keluar: function () { T('auth.keluar', { perangkat: perangkat() }, { diam: true, ulang: 0 }).catch(function () { }); this.hapus(); Gambar.bersih(); Router.ke('masuk'); }
 };

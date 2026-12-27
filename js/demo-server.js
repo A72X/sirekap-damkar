@@ -130,9 +130,10 @@ var GAS=(function(SpreadsheetApp,DriveApp,DocumentApp,SlidesApp,MimeType,Propert
    daftar kejadian notifikasi, dan sumber kontak CRM.
    TIDAK ada rahasia di berkas ini. Semua rahasia ada di Script Properties.
    ========================================================================== */
-var APP_VERSI = '3.11.0';
+var APP_VERSI = '3.12.0';
 var APP_NAMA = 'SIREKAP DAMKAR';
-var SESI_JAM = 72;                       // masa berlaku sesi; diperpanjang otomatis selama dipakai
+var SESI_JAM = 72;                       // masa berlaku sesi biasa, 3 hari
+var SESI_INGAT_HARI = 30;                // masa berlaku bila "Ingat saya" dicentang; diperpanjang otomatis selama dipakai
 var HARI_PULIH = 30;                     // laporan terhapus bisa dipulihkan selama 30 hari
 
 var PERAN = { ADMIN: 'Admin', PIMPINAN: 'Pimpinan Regu', ANGGOTA: 'Anggota', RELAWAN: 'Relawan' };
@@ -842,8 +843,11 @@ function ruteAuth_() {
   };
 }
 
-function buatToken_(id, darurat) {
-  var now = Date.now(), body = Utilities.base64EncodeWebSafe(JSON.stringify({ u: id, i: now, x: now + SESI_JAM * 3600e3, d: darurat ? 1 : 0 })).replace(/=+$/, '');
+/** ingat: 1 = "Ingat saya" (30 hari, diperpanjang), 0 = tidak diingat (berakhir 3 hari setelah masuk),
+    kosong = aturan lama (3 hari, diperpanjang): sesi sebelum v3.12 dan akses darurat. */
+function buatToken_(id, darurat, ingat) {
+  var now = Date.now(), t = { u: id, i: now, x: now + (ingat === 1 ? SESI_INGAT_HARI * 24 : SESI_JAM) * 3600e3, d: darurat ? 1 : 0 }; if (ingat === 1 || ingat === 0) t.g = ingat;
+  var body = Utilities.base64EncodeWebSafe(JSON.stringify(t)).replace(/=+$/, '');
   return body + '.' + hmac_(body);
 }
 function bacaToken_(t) {
@@ -857,7 +861,7 @@ function bacaToken_(t) {
 /** Konteks pengguna. Akun dicek ke tabel USERS (dari cache), jadi penonaktifan langsung berlaku. */
 function penggunaDariToken_(token, sesi) {
   var t = bacaToken_(token); if (!t) return null;
-  if (sesi && Date.now() - t.i > SESI_JAM * 1800e3) sesi.tokenBaru = buatToken_(t.u, t.d);
+  if (sesi && t.g !== 0 && Date.now() - t.i > (t.g ? 24 : SESI_JAM / 2) * 3600e3) sesi.tokenBaru = buatToken_(t.u, t.d, t.g);
   if (t.d) {
     if (Number(prop_('REV_darurat', 0)) > t.i) return null;
     return lengkapiMe_({ id: 'DARURAT', nama: 'Akses Darurat', role: 'ADMIN', regu: '', jabatan: 'Akses darurat', username: prop_('EMERGENCY_USER', 'darurat'), wajibGanti: false });
@@ -895,7 +899,7 @@ function apiLogin_(p) {
     log_({ id: akun.id_user, nama: akun.nama }, 'LOGIN', '', 'Masuk ke aplikasi');
     if (akun.role === 'ADMIN' && /^https?:\/\//.test(String(p.url || '')) && setelan_('APP_URL') !== p.url) simpanSetelan_({ APP_URL: bersih_(p.url, 200) });
   });
-  return { token: buatToken_(akun.id_user), wajibGanti: akun.wajib_ganti_sandi === 'YA' };
+  return { token: buatToken_(akun.id_user, false, p.ingat === true ? 1 : p.ingat === false ? 0 : undefined), wajibGanti: akun.wajib_ganti_sandi === 'YA' };
 }
 
 function apiBoot_(p, me) {
@@ -910,7 +914,7 @@ function apiBoot_(p, me) {
   };
 }
 
-function apiGantiSandi_(p, me) {
+function apiGantiSandi_(p, me, req) {
   var baru = String(p.baru || '');
   if (me.id === 'DARURAT') throw galat_('VALIDATION', 'Sandi darurat hanya bisa diganti lewat editor Apps Script (resetAksesDarurat).');
   if (baru.length < 8 || !/\d/.test(baru) || !/[A-Za-z]/.test(baru)) throw galat_('VALIDATION', 'Sandi baru minimal 8 karakter, berisi huruf dan angka.', { baru: 'Minimal 8 karakter, huruf dan angka.' });
@@ -921,7 +925,8 @@ function apiGantiSandi_(p, me) {
   DB.update('USERS', me.id, { salt: salt, sandi_hash: hashSandi_(baru, salt), wajib_ganti_sandi: 'TIDAK', sesi_sejak: now });
   log_(me, 'AKUN', me.nama, 'Mengganti sandi sendiri');
   Utilities.sleep(2);
-  return { token: buatToken_(me.id) };                          // sesi di perangkat lain berakhir, perangkat ini lanjut
+  var t = bacaToken_(req && req.token) || {};
+  return { token: buatToken_(me.id, false, t.g) };              // sesi di perangkat lain berakhir, perangkat ini lanjut dengan pilihan "Ingat saya" yang sama
 }
 
 function apiAkunSimpan_(p, me) {

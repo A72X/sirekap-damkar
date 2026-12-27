@@ -9,14 +9,14 @@ var Susun = {
   per: function (u) { u = String(u); return u === '25' ? 4 : u === '33' ? 3 : /^(Full|100|80)$/.test(u) ? 1 : 2; },
   /** Kop selalu satu baris: huruf mengecil bila teksnya panjang. */
   ukuranKop: function (t) { var g = this.g = this.g || document.createElement('canvas').getContext('2d'), z = this.KOP; g.font = 'bold 100px Helvetica, Arial, sans-serif'; return Math.max(6, Math.min(z, (this.W - this.M * 2) / (g.measureText(t).width / 100))); },
-  /** foto: [{r: lebar/tinggi, n: 1-4 per baris}] -> halaman: [[{i, x, y, w, h}]], y dari tepi atas kertas. */
+  /** foto: [{r: lebar/tinggi, n: 1-4 per baris, gr: kelompok}] -> halaman: [[{i, x, y, w, h}]], y dari tepi atas kertas. Kelompok yang berganti selalu mulai di halaman baru. */
   halaman: function (foto) {
-    var s = this, L = this.W - this.M * 2, G = this.G, atas = this.KOP + 18, baris = [], b = null, isi = 0;
-    foto.forEach(function (f, i) { var p = 1 / f.n; if (!b || isi + p > 1.001) { baris.push(b = { a: [] }); isi = 0; } b.a.push({ i: i, r: f.r, n: f.n }); b.isi = isi += p; });
+    var s = this, L = this.W - this.M * 2, G = this.G, atas = this.KOP + 18, baris = [], b = null, isi = 0, gr;
+    foto.forEach(function (f, i) { var p = 1 / f.n, putus = b && f.gr !== gr; gr = f.gr; if (!b || putus || isi + p > 1.001) { baris.push(b = { a: [], putus: putus }); isi = 0; } b.a.push({ i: i, r: f.r, n: f.n }); b.isi = isi += p; });
     baris.forEach(function (q) { var k = q.a.length, sr = q.a.reduce(function (t, f) { return t + f.r; }, 0), l = q.isi > .99 ? L - G * (k - 1) : q.a.reduce(function (t, f) { return t + (L - (f.n - 1) * G) / f.n; }, 0); q.h = Math.min(l / sr, s.H - s.M * 2 - atas, k > 1 || q.a[0].n > 1 ? 460 : 9999); });
     var hal = [], kini = [], sum = 0, maks = function () { return s.H - s.M * 2 - (hal.length ? 0 : atas); }, tutup = function () {
       var m = maks(), sela = G * (kini.length - 1), z = Math.min(1, (m - sela) / sum), y = s.M + (hal.length ? 0 : atas), out = []; kini.forEach(function (q) { var h = q.h * z, lb = q.a.reduce(function (t, f) { return t + f.r * h; }, 0) + G * (q.a.length - 1), x = (s.W - lb) / 2; q.a.forEach(function (f) { out.push({ i: f.i, x: x, y: y, w: f.r * h, h: h }); x += f.r * h + G; }); y += h + G; }); hal.push(out); kini = []; sum = 0; };
-    baris.forEach(function (q) { var z = (maks() - G * kini.length) / (sum + q.h); if (kini.length && z < .86) tutup(); kini.push(q); sum += q.h; }); if (kini.length || !hal.length) { if (kini.length) tutup(); else hal.push([]); } return hal;
+    baris.forEach(function (q) { var z = (maks() - G * kini.length) / (sum + q.h); if (kini.length && (q.putus || z < .86)) tutup(); kini.push(q); sum += q.h; }); if (kini.length || !hal.length) { if (kini.length) tutup(); else hal.push([]); } return hal;
   }
 };
 var Pdf = {
@@ -44,7 +44,7 @@ var Pdf = {
   /** Laporan satu kegiatan: kop satu baris di tengah lalu foto, tanpa nomor laporan dan tanpa nomor halaman. */
   laporan: function (judul, foto) {
     var s = this, kop = s.aman(Sesi.boot.set.KOP_PDF || Susun.KOP_BAWAAN).replace(/\s+/g, ' '); return this.siap().then(function () { return s.baru(); }).then(function (d) {
-      return foto.reduce(function (p, f) { return p.then(function (a) { return d.gambar(f.src).then(function (g) { a.push({ g: g, r: g.width / g.height, n: Susun.per(f.ukuran) }); return a; }, function () { return a; }); }); }, Promise.resolve([])).then(function (a) {
+      return foto.reduce(function (p, f) { return p.then(function (a) { return d.gambar(f.src).then(function (g) { a.push({ g: g, r: g.width / g.height, n: Susun.per(f.ukuran), gr: f.gr }); return a; }, function () { return a; }); }); }, Promise.resolve([])).then(function (a) {
         Susun.halaman(a).forEach(function (hal, n) { if (n) d.halaman(); else { var z = Susun.ukuranKop(kop); d.tulis(kop, d.W / 2, d.H - Susun.M - z, z, { b: 1, c: 1 }); } hal.forEach(function (k) { d.hal.drawImage(a[k.i].g, { x: k.x, y: d.H - k.y - k.h, width: k.w, height: k.h }); }); });
         return d.selesai(judul); }); });
   },
