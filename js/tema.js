@@ -6,15 +6,33 @@
      terang = selalu terang
      gelap  = selalu gelap
    Pilihan disimpan di HP ini dan tetap ada setelah keluar dari akun.
+   v3.17: warna aplikasi (dipilih Admin untuk semua orang) dan ukuran tulisan (dipilih masing-masing di Akun Saya).
    ========================================================================== */
+/** Warna aplikasi: [kode, nama, warna, warna kepala saat gelap]. Nilai lengkapnya di css/app.css. Yang terakhir diterima dari server disimpan di HP, jadi layar masuk langsung memakainya. */
+var Warna = {
+  P: [['biru', 'Biru', '#0A00B4', '#130F6E'], ['merah', 'Merah', '#B3121D', '#5A0D14'], ['oranye', 'Oranye', '#AD4407', '#57270B'], ['hijau', 'Hijau', '#17663A', '#0C3B22'], ['tosca', 'Tosca', '#0B6470', '#083C45'], ['ungu', 'Ungu', '#5B21A6', '#331066'], ['arang', 'Arang', '#27364B', '#1A2536']],
+  sah: function (w) { return this.P.some(function (x) { return x[0] === w; }) ? w : 'biru'; },
+  kini: function () { if (this._w) return this._w; var w; try { w = JSON.parse(localStorage.getItem('sd_warna')); } catch (e) { } return this._w = this.sah(w); },
+  data: function (w) { w = w || this.kini(); return this.P.filter(function (x) { return x[0] === w; })[0]; },
+  pasang: function () { var w = this.kini(), d = document.documentElement; if (w === 'biru') d.removeAttribute('data-warna'); else d.setAttribute('data-warna', w); },
+  atur: function (w) { w = this.sah(w); if (w === this.kini()) return; this._w = w; try { if (w === 'biru') localStorage.removeItem('sd_warna'); else localStorage.setItem('sd_warna', JSON.stringify(w)); } catch (e) { } Tema.pasang(); }
+};
+/** Ukuran tulisan di HP ini. Kertas laporan dan PDF tidak ikut berubah. */
+var Huruf = {
+  P: [['', 'Normal', 14], ['besar', 'Besar', 17], ['sangat', 'Sangat besar', 20]],
+  kini: function () { var w; try { w = JSON.parse(localStorage.getItem('sd_huruf')); } catch (e) { } return w === 'besar' || w === 'sangat' ? w : ''; },
+  pasang: function () { var w = this.kini(), d = document.documentElement; if (w) d.setAttribute('data-huruf', w); else d.removeAttribute('data-huruf'); },
+  atur: function (w) { try { if (w) localStorage.setItem('sd_huruf', JSON.stringify(w)); else localStorage.removeItem('sd_huruf'); } catch (e) { } this.pasang(); [].forEach.call(document.querySelectorAll('[data-g=huruf]'), function (b) { var a = b.dataset.t === w; b.classList.toggle('aktif', a); b.setAttribute('aria-pressed', a); }); },
+  html: function () { var w = this.kini(); return '<div class="tab datar tema-p hrf-p" role="group" aria-label="Ukuran tulisan">' + this.P.map(function (x) { return '<button type="button" data-g="huruf" data-t="' + x[0] + '" class="' + (x[0] === w ? 'aktif' : '') + '" aria-pressed="' + (x[0] === w) + '"><i style="font-size:' + x[2] + 'px">A</i>' + x[1] + '</button>'; }).join('') + '</div>'; }
+};
 var Tema = {
-  P: [['oto', 'Otomatis', 'tema_oto'], ['terang', 'Terang', 'matahari'], ['gelap', 'Gelap', 'bulan']], KEPALA: { terang: '#0A00B4', gelap: '#130F6E' },
+  P: [['oto', 'Otomatis', 'tema_oto'], ['terang', 'Terang', 'matahari'], ['gelap', 'Gelap', 'bulan']],
   hp: window.matchMedia ? matchMedia('(prefers-color-scheme:dark)') : null,
   pilihan: function () { if (this._p) return this._p; var p; try { p = JSON.parse(localStorage.getItem('sd_tema')); } catch (e) { } return this._p = p === 'terang' || p === 'gelap' ? p : 'oto'; },
   gelap: function () { var p = this.pilihan(); return p === 'gelap' || (p === 'oto' && !!this.hp && this.hp.matches); },
   pasang: function () {
     var g = this.gelap(), d = document.documentElement, m = document.querySelector('meta[name=theme-color]'), ganti = d.classList.contains('gelap') !== g;
-    d.classList.toggle('gelap', g); d.style.colorScheme = g ? 'dark' : 'light'; if (m) m.content = this.KEPALA[g ? 'gelap' : 'terang']; this.tandai(); if (ganti) document.dispatchEvent(new CustomEvent('tema', { detail: g }));
+    d.classList.toggle('gelap', g); d.style.colorScheme = g ? 'dark' : 'light'; Warna.pasang(); if (m) m.content = Warna.data()[g ? 3 : 2]; this.tandai(); if (ganti) document.dispatchEvent(new CustomEvent('tema', { detail: g }));
   },
   atur: function (p) { this._p = p; try { if (p === 'oto') localStorage.removeItem('sd_tema'); else localStorage.setItem('sd_tema', JSON.stringify(p)); } catch (e) { } this.pasang(); },
   /** Keterangan di bawah pilihan. */
@@ -32,8 +50,8 @@ var Tema = {
   /** Satu tombol untuk berganti cepat (menu, bilah kiri, halaman masuk). */
   tombol: function (kelas, teks) { var g = this.gelap(); return '<button type="button" class="' + kelas + '" data-g="tema-ganti"' + (teks ? ' data-teks="1"' : '') + ' aria-label="' + (g ? 'Pakai mode terang' : 'Pakai mode gelap') + '">' + this.isi(teks) + '</button>'; }
 };
-Tema.pasang();
+Tema.pasang(); Huruf.pasang();
 if (Tema.hp) { var ubahTema = function () { if (Tema.pilihan() === 'oto') Tema.pasang(); }; if (Tema.hp.addEventListener) Tema.hp.addEventListener('change', ubahTema); else if (Tema.hp.addListener) Tema.hp.addListener(ubahTema); }
-window.addEventListener('storage', function (e) { if (e.key === 'sd_tema') { Tema._p = null; Tema.pasang(); } });                 // tab lain ikut
+window.addEventListener('storage', function (e) { if (e.key === 'sd_tema' || e.key === 'sd_warna') { Tema._p = Warna._w = null; Tema.pasang(); } if (e.key === 'sd_huruf') Huruf.pasang(); });                 // tab lain ikut
 window.addEventListener('pageshow', function (e) { if (e.persisted) Tema.pasang(); });
 window.addEventListener('beforeprint', function () { document.documentElement.classList.remove('gelap'); }); window.addEventListener('afterprint', function () { Tema.pasang(); });   // cetakan selalu terang

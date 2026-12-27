@@ -3,7 +3,7 @@ var Shell = { siap: false, perbarui: function () { } }, Antrean = { proses: func
 (function () {
   var app = $('#app'), h = location.hash.replace(/^#\/?/, '').split('/'), id = h[0], kode = h.slice(1).join('/');
   function bingkai(j, s, isi) { document.title = j + ' — SIREKAP DAMKAR'; app.innerHTML = '<div class="publik-atas pola"><h1>' + esc(j) + '</h1><p>' + esc(s || '') + '</p></div><main class="publik"><div class="kartu">' + isi + '</div>' + (DEMO ? '<p class="ket" style="text-align:center;margin-top:14px">Mode demo: data contoh, tidak tersimpan ke server.</p>' : '') + '</main>'; return app; }
-  function pesan(i, k, j, t) { return '<div class="kosong"><span class="ik-b ' + k + '" style="width:72px;height:72px;margin:0 auto 14px;font-size:24px">' + ik(i) + '</span><b style="font-size:18px">' + esc(j) + '</b>' + t + '</div>'; }
+  function pesan(i, k, j, t) { return '<div class="kosong"><span class="ik-b ' + k + '" style="width:72px;height:72px;margin:0 auto 14px;font-size:calc(24px*var(--h))">' + ik(i) + '</span><b style="font-size:calc(18px*var(--h))">' + esc(j) + '</b>' + t + '</div>'; }
   function galat(e) { bingkai('SIREKAP DAMKAR', '', pesan('warning', 'm', e.code === 'JARINGAN' ? 'Tidak ada koneksi' : 'Tidak ditemukan', '<p>' + esc(e.message) + '</p><button class="btn utama-b" onclick="location.reload()">Coba lagi</button>')); }
   window.addEventListener('hashchange', function () { location.reload(); });
   bingkai('SIREKAP DAMKAR', 'Memuat…', '<div class="rangka" style="height:220px"></div>');

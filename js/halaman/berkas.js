@@ -88,7 +88,7 @@ var ArsipDok = {
   unduh: function (id) {
     if (this.jalanUnduh[id] != null) return Promise.resolve(); if (navigator.onLine === false && !this.diingat(id)) { roti('Tidak ada internet. Berkas diambil dari Google Drive, jadi perlu sinyal.', 'err'); return Promise.resolve(); }
     var s = this; s.kabarUnduh(id, 0);
-    return s.ambil(id, function (p) { s.kabarUnduh(id, p); }).then(function (h) { s.kabarUnduh(id, null); s.Baru.tandai(id); unduh(new Blob([h.buf], { type: h.jenis }), h.nama); if (h.berubah) roti('Berkas ini pernah diubah langsung di Google Drive. Yang diunduh adalah isi terbarunya.'); else if (!IOS) roti(h.nama + ' sudah diunduh.', 'ok'); }).catch(function (e) { s.kabarUnduh(id, null); if (e.code !== 'AUTH_REQUIRED') roti(e.message, 'err'); });
+    return s.ambil(id, function (p) { s.kabarUnduh(id, p); }).then(function (h) { s.kabarUnduh(id, null); s.Baru.tandai(id); Dibaca.tandai(id); unduh(new Blob([h.buf], { type: h.jenis }), h.nama); if (h.berubah) roti('Berkas ini pernah diubah langsung di Google Drive. Yang diunduh adalah isi terbarunya.'); else if (!IOS) roti(h.nama + ' sudah diunduh.', 'ok'); }).catch(function (e) { s.kabarUnduh(id, null); if (e.code !== 'AUTH_REQUIRED') roti(e.message, 'err'); });
   },
   hapus: function (r) {
     tanya('Hapus dokumen?', '<b>' + esc(r.j) + '</b> hilang dari Arsip Dokumen' + (r.uid !== Sesi.id ? ' milik ' + esc(r.nm || 'anggota ini') : '') + '.', 'Hapus', 'merah').then(function (y) {
@@ -136,7 +136,7 @@ var LihatDok = {
   dua: function () { return this.LEBAR.matches && !this.penuh; },
   dok: function (id) { if (Bersama.milik(id)) return Bersama.dok(id); var d = Data.punya('berkas.list', {}) || (Router.kini && Router.kini.d) || { rows: [] }, r = d.rows.filter(function (x) { return x.id === id; })[0]; if (r && !r.nm && d.orang) r.nm = (d.orang.filter(function (o) { return o.id === r.uid; })[0] || {}).nama || ''; return r; },
   buka: function (id, urut) {
-    var r = this.dok(id); if (!r) return roti('Dokumen ini sudah tidak ada.', 'err'); if (urut) this.urut = urut; if (!this.el) this.pasang(); if (this.id === id && this.kend) return; this.id = id; this.judul(); this.muat(r); this.tandaiBaris();
+    var r = this.dok(id); if (!r) return roti('Dokumen ini sudah tidak ada.', 'err'); if (urut) this.urut = urut; if (!this.el) this.pasang(); if (this.id === id && this.kend) return; this.id = id; this.judul(); this.muat(r); this.tandaiBaris(); Dibaca.tandai(id);
   },
   pasang: function () {
     var s = this, w = this.el = document.createElement('section'); w.className = 'dl'; w.tabIndex = -1; w.setAttribute('aria-label', 'Isi dokumen'); this.asal = document.activeElement;
