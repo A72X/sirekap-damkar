@@ -130,7 +130,7 @@ var GAS=(function(SpreadsheetApp,DriveApp,DocumentApp,SlidesApp,MimeType,Propert
    daftar kejadian notifikasi, dan sumber kontak CRM.
    TIDAK ada rahasia di berkas ini. Semua rahasia ada di Script Properties.
    ========================================================================== */
-var APP_VERSI = '3.9.0';
+var APP_VERSI = '3.10.0';
 var APP_NAMA = 'SIREKAP DAMKAR';
 var SESI_JAM = 72;                       // masa berlaku sesi; diperpanjang otomatis selama dipakai
 var HARI_PULIH = 30;                     // laporan terhapus bisa dipulihkan selama 30 hari
@@ -1458,7 +1458,7 @@ var BERKAS_JENIS = {
 };
 function ruteBerkas_() {
   return {
-    'berkas.list': { cache: true, fn: apiBerkasList_ }, 'berkas.ambil': { fn: apiBerkasAmbil_ },
+    'berkas.list': { cache: true, fn: apiBerkasList_ }, 'berkas.cek': { cache: true, fn: apiBerkasCek_ }, 'berkas.ambil': { fn: apiBerkasAmbil_ },
     'berkas.potong': { tulis: 'mandiri', tanpaIngat: true, fn: apiBerkasPotong_ }, 'berkas.simpan': { tulis: 'mandiri', fn: apiBerkasSimpan_ },
     'berkas.rapikan': { tulis: 'mandiri', tanpaIngat: true, fn: apiBerkasRapikan_ }, 'berkas.hapus': { tulis: true, fn: apiBerkasHapus_ },
     'berkas.siapkan': { tulis: 'mandiri', tanpaIngat: true, admin: true, fn: apiBerkasSiapkan_ }
@@ -1469,9 +1469,12 @@ function ruteBerkas_() {
 /** Hanya peran Admin yang melihat semua. Pimpinan Regu dan Relawan sama seperti anggota. */
 function berkasSemua_(me) { return me.role === 'ADMIN'; }
 function ringkasBerkas_(r) { return { id: r.id, uid: r.id_user, j: r.judul, n: r.nama_file, e: r.ext, u: r.ukuran, t: r.dibuat }; }
+/** Dokumen yang boleh dilihat, terbaru di atas. */
+function berkasUrut_(me) { var semua = berkasSemua_(me); return DB.all('ARSIP_BERKAS').filter(function (r) { return semua || r.id_user === me.id; }).sort(function (a, b) { return a.dibuat < b.dibuat ? 1 : a.dibuat > b.dibuat ? -1 : 0; }); }
+/** Ditanyakan berkala oleh halaman yang sedang terbuka: cukup jumlah dan dokumen terakhir. Daftar lengkap hanya diambil bila ini berubah. */
+function apiBerkasCek_(p, me) { var r = berkasUrut_(me); return { n: r.length, id: r.length ? r[0].id : '' }; }
 function apiBerkasList_(p, me) {
-  var semua = berkasSemua_(me), nama = semua ? namaUser_() : null;
-  var rows = DB.all('ARSIP_BERKAS').filter(function (r) { return semua || r.id_user === me.id; }).sort(function (a, b) { return a.dibuat < b.dibuat ? 1 : a.dibuat > b.dibuat ? -1 : 0; });
+  var semua = berkasSemua_(me), nama = semua ? namaUser_() : null, rows = berkasUrut_(me);
   var out = { total: rows.length, rows: rows.slice(0, 3000).map(ringkasBerkas_) };
   if (semua) {
     out.orang = DB.all('USERS').map(function (u) { return { id: u.id_user, nama: u.nama, regu: u.regu, aktif: u.status_aktif === 'YA' ? 1 : 0, admin: u.role === 'ADMIN' ? 1 : 0 }; });

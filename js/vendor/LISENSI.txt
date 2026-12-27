@@ -1,0 +1,10 @@
+Pustaka pihak ketiga di folder ini. Semuanya boleh dipakai dan disebarkan bebas.
+
+pdf-lib.min.js           pdf-lib (MIT)
+pptxgen.bundle.js        PptxGenJS (MIT)
+pdfjs.min.js             PDF.js 4.10.38, Mozilla (Apache 2.0). Dari pdfjs-dist/legacy/build/pdf.min.mjs
+pdfjs.worker.min.js      PDF.js 4.10.38, Mozilla (Apache 2.0). Dari pdfjs-dist/legacy/build/pdf.worker.min.mjs
+pdfjs-font/              Huruf cadangan PDF.js: Foxit dan Liberation Sans (lisensinya ada di folder itu)
+docx-preview.min.js      docx-preview 0.4.1, Volodymyr Baydalka (Apache 2.0)
+jszip.min.js             JSZip 3.10.2 (MIT)
+sheetjs.min.js           SheetJS Community Edition 0.20.3 (Apache 2.0). Versi 0.20.2 ke atas sudah menutup celah keamanan versi lama
