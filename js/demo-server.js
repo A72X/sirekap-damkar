@@ -130,7 +130,7 @@ var GAS=(function(SpreadsheetApp,DriveApp,DocumentApp,SlidesApp,MimeType,Propert
    daftar kejadian notifikasi, dan sumber kontak CRM.
    TIDAK ada rahasia di berkas ini. Semua rahasia ada di Script Properties.
    ========================================================================== */
-var APP_VERSI = '3.14.0';
+var APP_VERSI = '3.15.0';
 var APP_NAMA = 'SIREKAP DAMKAR';
 var SESI_JAM = 72;                       // masa berlaku sesi biasa, 3 hari
 var SESI_INGAT_HARI = 30;                // masa berlaku bila "Ingat saya" dicentang; diperpanjang otomatis selama dipakai
@@ -200,8 +200,8 @@ var LEVEL_AKSES = ['crud', 'baca', 'tidak'];
 function semuaPeran_(l) { return { PIMPINAN: l, ANGGOTA: l, RELAWAN: l }; }
 function pimpinanSaja_(l) { return { PIMPINAN: l, ANGGOTA: 'tidak', RELAWAN: 'tidak' }; }
 var FITUR = [
-  { id: 'laporan', label: 'Laporan & Live Preview', ikon: 'assignment', menu: ['input', 'daftar', 'pratinjau'], bawaan: semuaPeran_('crud'),
-    baca: ['lap.list', 'lap.get', 'foto.kecil', 'foto.ambil', 'bagi.orang', 'bagi.list', 'bagi.lap'], tulis: ['bagi.kirim', 'bagi.batal', 'lap.simpan', 'lap.hapus', 'lap.salin', 'lap.gagal', 'foto.cek', 'foto.unggah', 'foto.atur', 'foto.hapus', 'foto.asli', 'foto.edit', 'foto.kembali', 'foto.sering'] },
+  { id: 'laporan', label: 'Laporan, Live Preview & Galeri Foto', ikon: 'assignment', menu: ['input', 'daftar', 'pratinjau', 'galeri'], bawaan: semuaPeran_('crud'),
+    baca: ['lap.list', 'lap.get', 'galeri.list', 'foto.kecil', 'foto.ambil', 'foto.banyak', 'bagi.orang', 'bagi.list', 'bagi.lap'], tulis: ['bagi.kirim', 'bagi.batal', 'lap.simpan', 'lap.hapus', 'lap.salin', 'lap.gagal', 'foto.cek', 'foto.unggah', 'foto.atur', 'foto.hapus', 'foto.asli', 'foto.edit', 'foto.kembali', 'foto.sering'] },
   { id: 'pulih', label: 'Pulihkan laporan terhapus', ikon: 'restore', menu: [], bawaan: pimpinanSaja_('crud'), baca: ['lap.sampah'], tulis: ['lap.pulihkan'] },
   { id: 'peta', label: 'Peta lokasi kegiatan', ikon: 'map', menu: ['peta'], bawaan: semuaPeran_('baca'), baca: ['peta.data'], tulis: [] },
   { id: 'statistik', label: 'Statistik & grafik', ikon: 'bar_chart', menu: ['statistik'], bawaan: semuaPeran_('baca'), baca: ['stat.data'], tulis: [] },
@@ -1028,7 +1028,7 @@ function ruteLaporan_() {
     'foto.cek': { tulis: 'mandiri', tanpaIngat: true, fn: apiFotoCek_ }, 'foto.unggah': { tulis: 'mandiri', tanpaIngat: true, fn: apiFotoUnggah_ },
     'foto.atur': { tulis: true, fn: apiFotoAtur_ }, 'foto.hapus': { tulis: true, fn: apiFotoHapus_ },
     'foto.asli': { fn: apiFotoAsli_ }, 'foto.edit': { tulis: 'mandiri', tanpaIngat: true, fn: apiFotoEdit_ }, 'foto.kembali': { tulis: true, fn: apiFotoKembali_ }, 'foto.sering': { cache: true, fn: apiFotoSering_ },
-    'foto.kecil': { fn: apiFotoKecil_ }, 'foto.ambil': { fn: apiFotoAmbil_ },
+    'foto.kecil': { fn: apiFotoKecil_ }, 'foto.ambil': { fn: apiFotoAmbil_ }, 'foto.banyak': { fn: apiFotoBanyak_ }, 'galeri.list': { cache: true, fn: apiGaleriList_ },
     'peta.data': { cache: true, fn: apiPeta_ }, 'stat.data': { cache: true, harian: true, fn: apiStat_ }
   };
 }
@@ -1249,11 +1249,14 @@ function apiFotoSering_(p, me) {
 }
 /* Foto privat di Drive: disajikan lewat server, lalu disimpan browser sehingga hanya diunduh sekali. */
 function fotoMilik_(idf, idk, me) { kegiatanBaca_(idk, me); var f = DB.get(tabelTahun_('FOTO', tahunId_(idk)), idf); if (!f || f.id_kegiatan !== idk) throw galat_('NOT_FOUND', 'Foto tidak ditemukan.'); return f; }
+/** Gambar kecil. daftar: [[id foto, id laporan]]. kg: [id laporan] = semua fotonya, untuk laporan yang isinya belum diketahui HP. */
 function apiFotoKecil_(p, me) {
-  var out = {};
-  (p.daftar || []).slice(0, 24).forEach(function (x) {
+  var out = {}, minta = (p.daftar || []).slice(0, 24), mulai = Date.now();
+  (p.kg || []).slice(0, 10).forEach(function (k) { try { kegiatanBaca_(k, me); fotoUrut_(k).forEach(function (f) { minta.push([f.id_foto, k]); }); } catch (e) { } });
+  minta.slice(0, 40).forEach(function (x) {
     try {
       var f = fotoMilik_(x[0], x[1], me), c = CacheX.get('th_' + x[0]); if (c) { out[x[0]] = c; return; }
+      if (Date.now() - mulai > 12000) return;                      // sisanya diminta lagi oleh HP
       var file = DriveApp.getFileById(f.drive_file_id), b = file.getThumbnail(); if (!b) { b = file.getBlob(); if (b.getBytes().length > 200000) return; }
       c = dataUrl_(b); CacheX.put('th_' + x[0], c, 21600); out[x[0]] = c;
     } catch (e) { out[x[0]] = ''; }
@@ -1261,6 +1264,31 @@ function apiFotoKecil_(p, me) {
   return out;
 }
 function apiFotoAmbil_(p, me) { return dataUrl_(DriveApp.getFileById(fotoMilik_(p.id_foto, p.id_kegiatan, me).drive_file_id).getBlob()); }
+/** Beberapa foto besar dalam satu permintaan: {id foto: data}. Yang tidak ikut (terlalu besar, terlalu lama, atau gagal) diminta HP satu per satu. */
+function apiFotoBanyak_(p, me) {
+  var out = {}, n = 0, mulai = Date.now();
+  (p.daftar || []).slice(0, 6).forEach(function (x) {
+    if (n > 6e6 || Date.now() - mulai > 15000) return;
+    try { var d = apiFotoAmbil_({ id_foto: x[0], id_kegiatan: x[1] }, me); n += d.length; out[x[0]] = d; } catch (e) { }
+  });
+  return out;
+}
+function fotoUrut_(idk) { return DB.cari(tabelTahun_('FOTO', tahunId_(idk)), { id_kegiatan: idk }).sort(function (a, b) { return a.urutan - b.urutan; }); }
+
+/* ------------------------------------------------------------ galeri: semua foto laporan, terbaru dulu, per halaman
+   Yang terlihat sama dengan Daftar Laporan: Admin dan Pimpinan melihat semua, yang lain hanya fotonya sendiri. */
+function apiGaleriList_(p, me) {
+  var per = Math.min(Math.max(Number(p.per) || 60, 12), 120), hal = Math.max(Number(p.halaman) || 1, 1), cari = lower_(p.cari), nama = namaUser_(), th = p.dari || p.sampai ? tahunRentang_(p.dari, p.sampai) : tahunTersedia_(), isi = {}, orang = {}, foto = [], lap = {}, nLap = 0;
+  var kg = semuaKegiatan_(th, me).filter(function (r) { return (!p.dari || r.tanggal >= p.dari) && (!p.sampai || r.tanggal <= p.sampai); }).sort(urutTerbaru_);
+  th.forEach(function (t) { DB.all(tabelTahun_('FOTO', t)).forEach(function (f) { (isi[f.id_kegiatan] = isi[f.id_kegiatan] || []).push(f); }); });
+  kg.forEach(function (r) {
+    var a = isi[r.id_kegiatan]; if (!a) return; orang[r.id_user] = (orang[r.id_user] || 0) + a.length; if (p.id_user && r.id_user !== p.id_user) return;
+    var cocok = !cari || lower_([r.uraian, r.lokasi_teks, r.jenis_kegiatan, nama[r.id_user], r.regu, nomorKg_(r)].join(' ')).indexOf(cari) > -1;
+    var ada = foto.length; a.sort(function (x, y) { return x.urutan - y.urutan; }).forEach(function (f, i) { if (cocok || lower_(f.keterangan).indexOf(cari) > -1) foto.push([f, r, i]); }); if (foto.length > ada) nLap++;
+  });
+  var rows = foto.slice((hal - 1) * per, hal * per).map(function (x) { var k = x[1].id_kegiatan; if (!lap[k]) lap[k] = ringkasKg_(x[1], nama); return { id: x[0].id_foto, k: k, n: x[2], ket: x[0].keterangan || undefined }; });
+  return { total: foto.length, laporan: nLap, halaman: hal, per: per, rows: rows, lap: lap, orang: me.penuh ? Object.keys(orang).map(function (u) { return [u, nama[u] || '-', orang[u]]; }).sort(function (a, b) { return a[1].localeCompare(b[1]); }) : [] };
+}
 
 /* ------------------------------------------------------------ hapus & pulihkan */
 function apiLapHapus_(p, me) {

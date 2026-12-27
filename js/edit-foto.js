@@ -34,7 +34,7 @@ var EditFoto = {
   hasil: function (foto, E) {
     var F = this.bingkai(E, foto.width, foto.height), w = (E.k[2] - E.k[0]) * F.w, h = (E.k[3] - E.k[1]) * F.h, S = Math.min(1, this.SISI / Math.max(w, h)), c = document.createElement('canvas'), g, q = .88, d; c.width = Math.max(1, Math.round(w * S)); c.height = Math.max(1, Math.round(h * S)); g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
     this.gambar(g, foto, E, S, -E.k[0] * F.w * S, -E.k[1] * F.h * S); d = c.toDataURL('image/jpeg', q); while (d.length * .75 > 7e5 && q > .6) { q -= .08; d = c.toDataURL('image/jpeg', q); }
-    var k = document.createElement('canvas'), n = Math.min(c.width, c.height); k.width = k.height = 160; k.getContext('2d').drawImage(c, (c.width - n) / 2, (c.height - n) / 2, n, n, 0, 0, 160, 160); return { data: d, kecil: k.toDataURL('image/jpeg', .7), r: c.width / c.height };
+    return { data: d, kecil: Gambar.versiKecil(c), r: c.width / c.height };
   },
 
   /** o: {src, ubah, diedit, judul, simpan({data, kecil, r, ubah}) -> Promise, kembali() -> Promise} */

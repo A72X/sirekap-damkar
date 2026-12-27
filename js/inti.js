@@ -3,7 +3,7 @@
    sesi, penyimpanan offline (IndexedDB), gambar, dan router instan.
    ========================================================================== */
 'use strict';
-var VERSI = '3.14.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
+var VERSI = '3.15.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
 /* ------------------------------------------------------------ utilitas */
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -69,7 +69,7 @@ var Layar = {
   },
   /** o: {persen: 0-100 atau null (berputar), judul, ket, jenis: ''|ok|jeda|err, foto:[{kecil,st}], tombol:[{t,i,k,fn}]} */
   isi: function (o) {
-    if (!this.el) return; this.o = o; var w = this.el, p = o.persen, k = 2 * Math.PI * 70, m = $('.mj', w); w.className = 'layar ' + (o.jenis || '') + (p == null && !o.jenis ? ' putar' : ''); w.style.setProperty('--api', o.jenis === 'ok' ? 0 : p == null ? 1 : Math.max(.3, 1 - p / 140)); m.style.strokeDasharray = (p == null ? k * .28 : k * Math.min(100, p) / 100) + ' ' + k;
+    if (!this.el) return; this.o = o; var w = this.el, p = o.persen, k = 2 * Math.PI * 70, m = $('.mj', w); w.className = 'layar ' + (o.jenis || '') + (p == null && !o.jenis ? ' putar' : ''); if (o.jenis === 'ok' && !w._s) { w._s = 1; Salut.pasang(w); } w.style.setProperty('--api', o.jenis === 'ok' ? 0 : p == null ? 1 : Math.max(.3, 1 - p / 140)); m.style.strokeDasharray = (p == null ? k * .28 : k * Math.min(100, p) / 100) + ' ' + k;
     $('.layar-a', w).innerHTML = o.jenis === 'ok' ? ik('check') : o.jenis === 'jeda' ? ik('cloud_off') : o.jenis === 'err' ? ik('warning') : p == null ? ik('cloud_upload') : '<b>' + Math.round(p) + '<small>%</small></b>'; $('#layar-j').textContent = o.judul; $('.layar-k', w).textContent = o.ket || '';
     var f = (o.foto || []).map(function (x) { return '<i class="' + x.st + '"><img alt="" src="' + x.kecil + '"></i>'; }).join(''), e = $('.layar-f', w); if (e._h !== f) { e.innerHTML = e._h = f; }
     var t = (o.tombol || []).map(function (x, i) { return '<button class="btn ' + (x.k || '') + '" data-l="' + i + '">' + (x.i ? ik(x.i) : '') + esc(x.t) + '</button>'; }).join(''), g = $('.layar-t', w); if (g._h !== t) { g.innerHTML = g._h = t; if (t) $('button', g).focus({ preventScroll: true }); }
@@ -103,7 +103,7 @@ function galatForm(r, er) { $$('[data-m] .galat', r).forEach(function (x) { x.re
 
 /* ------------------------------------------------------------ klien API */
 function GalatApi(code, message, fields) { this.code = code || 'SERVER'; this.message = message || 'Terjadi kesalahan.'; this.fields = fields || null; } GalatApi.prototype = Object.create(Error.prototype);
-var BACA = {}; 'banner.list banner.gambar bagi.orang bagi.list bagi.lap lonceng.list auth.boot lap.list lap.get lap.sampah foto.kecil foto.ambil foto.asli foto.sering peta.data stat.data arsip.list berkas.list berkas.cek berkas.ambil skp.data skp.cek publik.logo rekap.data pdf.ambil ang.list notif.list log.list akses.get atur.get pesan.config pesan.perangkat pesan.antrean wa.sasaran wa.blast.list crm.list crm.detail kuis.saya kuis.list kuis.hasil rekrut.list dok.template.list dok.pejabat.list dok.list dok.get dok.unduh dok.job studio.data studio.gambar profil.foto migrasi.pindai migrasi.status publik.rekrutInfo publik.kuis publik.cek'.split(' ').forEach(function (a) { BACA[a] = 1; });
+var BACA = {}; 'banner.list banner.gambar bagi.orang bagi.list bagi.lap lonceng.list auth.boot lap.list lap.get lap.sampah galeri.list foto.kecil foto.ambil foto.banyak foto.asli foto.sering peta.data stat.data arsip.list berkas.list berkas.cek berkas.ambil skp.data skp.cek publik.logo rekap.data pdf.ambil ang.list notif.list log.list akses.get atur.get pesan.config pesan.perangkat pesan.antrean wa.sasaran wa.blast.list crm.list crm.detail kuis.saya kuis.list kuis.hasil rekrut.list dok.template.list dok.pejabat.list dok.list dok.get dok.unduh dok.job studio.data studio.gambar profil.foto migrasi.pindai migrasi.status publik.rekrutInfo publik.kuis publik.cek'.split(' ').forEach(function (a) { BACA[a] = 1; });
 var API = {
   token: '', putus: false, ms: 0, n: 0,
   kirim: function (isi, batas) {
@@ -228,18 +228,48 @@ var Gambar = {
   foto: function (f) {
     var m = this.MUTU[(Sesi.boot && Sesi.boot.set || {}).FOTO_MUTU] || this.MUTU.seimbang, s = this; return this.bitmap(f).then(function (b) {
       var c = s.kanvas(b, m[0]), q = .78, d = c.toDataURL('image/jpeg', q), isi = function () { return d.length * .75; }; while (isi() > m[1] && q > .58) { q -= .07; d = c.toDataURL('image/jpeg', q); } if (isi() > m[1] * 1.3) { c = s.kanvas(c, Math.max(900, Math.round(m[0] * .82))); d = c.toDataURL('image/jpeg', q); }
-      if (b.close) b.close(); var k = document.createElement('canvas'), n = Math.min(c.width, c.height); k.width = k.height = 160; k.getContext('2d').drawImage(c, (c.width - n) / 2, (c.height - n) / 2, n, n, 0, 0, 160, 160); return { data: d, kecil: k.toDataURL('image/jpeg', .7) };
+      if (b.close) b.close(); return { data: d, kecil: s.versiKecil(c) };
     });
   },
+  /** Gambar kecil dengan bentuk yang sama seperti fotonya, jadi tempatnya di kertas langsung pas. (Sebelum v3.15 selalu dipotong persegi 160 x 160.) */
+  versiKecil: function (c) { return this.kanvas(c, 320).toDataURL('image/jpeg', .7); },
   kanvas: function (b, maks, bening) { var w = b.naturalWidth || b.width, h = b.naturalHeight || b.height, s = Math.min(1, maks / Math.max(w, h)), c = document.createElement('canvas'), g; c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(h * s)); g = c.getContext('2d'); if (!bening) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } g.imageSmoothingQuality = 'high'; g.drawImage(b, 0, 0, c.width, c.height); return c; },
   img: function (src) { return new Promise(function (ok, no) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = function () { no(new Error('Gambar tidak bisa dibaca.')); }; i.src = src; }); },
   kompres: function (f, maks, q, jenis) { var s = this; return this.bitmap(f).then(function (b) { var c = s.kanvas(b, maks, jenis === 'image/png'); if (b.close) b.close(); return c.toDataURL(jenis || 'image/jpeg', q || .8); }); },
   /* Foto besar di HP dibatasi 120 yang terakhir dilihat; yang lebih lama diambil lagi dari Drive bila dibuka. */
   BATAS: 120, pakai: function (f) { var s = this, a = this.urut = this.urut || bacaL('foto_p', []), i = a.indexOf(f); if (i > -1) a.splice(i, 1); a.push(f); if (a.length > 40) delete this.m['p_' + a[a.length - 41]]; while (a.length > this.BATAS) { var x = a.shift(); delete s.m['p_' + x]; Kotak.buang('gambar', 'p_' + x).catch(function () { }); } this.catat(); }, catat: debounce(function () { simpanL('foto_p', Gambar.urut || []); }, 800),
-  /** Thumbnail bulat pada daftar: minta berkelompok, simpan permanen di HP. */
-  kecil: function (f, k) { var key = 'k_' + f, s = this; if (this.m[key]) return Promise.resolve(this.m[key]); return this.tunggu[key] = this.tunggu[key] || Kotak.ambil('gambar', key).catch(function () { }).then(function (v) { return v || new Promise(function (ok) { if (!s.daftar) { s.daftar = []; setTimeout(function () { s._kelompok(); }, 30); } s.daftar.push([f, k, ok]); }); }).then(function (v) { delete s.tunggu[key]; if (v) { s.m[key] = v; } return v; }); },
-  _kelompok: function () { var q = this.daftar; this.daftar = null; while (q && q.length) (function (p) { API.panggil('foto.kecil', { daftar: p.map(function (x) { return [x[0], x[1]]; }) }, { diam: true, ulang: 1 }).then(function (r) { p.forEach(function (x) { var v = r[x[0]] || ''; x[2](v); if (v) Kotak.simpan('gambar', 'k_' + x[0], v).catch(function () { }); }); }, function () { p.forEach(function (x) { x[2](''); }); }); })(q.splice(0, 24)); },
-  penuh: function (f, k) { var key = 'p_' + f, s = this; if (this.m[key]) return Promise.resolve(this.m[key]); return this.tunggu[key] = this.tunggu[key] || Kotak.ambil('gambar', key).catch(function () { }).then(function (v) { return v || API.panggil('foto.ambil', { id_foto: f, id_kegiatan: k }, { diam: true }).then(function (d) { Kotak.simpan('gambar', key, d).catch(function () { }); return d; }); }).then(function (v) { delete s.tunggu[key]; s.m[key] = v; s.pakai(f); return v; }, function (e) { delete s.tunggu[key]; throw e; }); },
+  /** Gambar kecil: minta berkelompok, simpan permanen di HP. Yang tidak dipakai lagi dilepas dari memori, bukan dari HP. */
+  kecil: function (f, k) { var key = 'k_' + f, s = this; if (this.m[key]) return Promise.resolve(this.m[key]); return this.tunggu[key] = this.tunggu[key] || Kotak.ambil('gambar', key).catch(function () { }).then(function (v) { return v || Promise.resolve(s.kg[k]).then(function () { return s.m[key] || new Promise(function (ok) { if (!s.daftar) { s.daftar = []; setTimeout(function () { s._kelompok(); }, 30); } s.daftar.push([f, k, ok]); }); }); }).then(function (v) { delete s.tunggu[key]; if (v) { s.m[key] = v; s.longgar(); } return v; }); },
+  longgar: function () { if ((this.nk = (this.nk || 0) + 1) < 100) return; this.nk = 0; var a = Object.keys(this.m).filter(function (x) { return /^k_/.test(x); }), i; for (i = 0; i < a.length - 500; i++) delete this.m[a[i]]; },
+  _kelompok: function () { var q = this.daftar; this.daftar = null; while (q && q.length) (function (p) { API.panggil('foto.kecil', { daftar: p.map(function (x) { return [x[0], x[1]]; }) }, { diam: true, ulang: 1 }).then(function (r) { p.forEach(function (x) { var v = r[x[0]] || ''; x[2](v); if (v) Kotak.simpan('gambar', 'k_' + x[0], v).catch(function () { }); }); }, function () { p.forEach(function (x) { x[2](''); }); }); })(q.splice(0, q.length > 36 ? 24 : 12)); },
+  /** Laporan yang belum pernah dibuka di HP ini: gambar kecilnya diminta bersamaan dengan isinya, jadi tidak saling menunggu. kg[id] = permintaan yang berjalan. */
+  kg: {}, laporan: function (ids) {
+    var s = this, a = ids.filter(function (id) { return id && !s.kg[id] && !Data.punya('lap.get', { id: id }); }), p; if (!a.length || !API.token || navigator.onLine === false) return;
+    p = API.panggil('foto.kecil', { kg: a }, { diam: true, ulang: 0 }).then(function (r) { Object.keys(r || {}).forEach(function (f) { if (r[f]) s.simpanLokal(f, r[f]); }); }, function () { }); a.forEach(function (id) { s.kg[id] = p; });
+  },
+  /* Foto besar: yang diperlukan bersamaan dibagi ke paling banyak 4 permintaan, masing-masing sampai 6 foto. Server lama yang belum mengenal foto.banyak dilayani satu per satu.
+     nanti = disiapkan di latar: hanya berjalan saat tidak ada foto lain yang ditunggu. */
+  antri: [], jalan: 0, satu: false, segera: {},
+  _besar: function (f, k, nanti) { var s = this; return new Promise(function (ok, no) { s.antri.push({ f: f, k: k, ok: ok, no: no, nanti: nanti }); s._jadwal(); }); },
+  _jadwal: function () { var s = this; if (!this.jt) this.jt = setTimeout(function () { s.jt = 0; s._ambil(); }, 20); },
+  _ambil: function () {
+    var s = this, maks = this.satu ? 8 : 4, q = this.antri.filter(function (x) { return !x.nanti || s.segera[x.f]; }), latar = !q.length, p, usai = function () { s.jalan--; s._ambil(); }; if (latar) { if (this.jalan) return; q = this.antri.slice(0, 4); }
+    while (q.length && this.jalan < maks) { p = q.splice(0, this.satu ? 1 : latar ? 4 : Math.min(6, Math.ceil(q.length / (maks - this.jalan)))); this.antri = this.antri.filter(function (x) { return p.indexOf(x) < 0; }); this.jalan++; this._minta(p).then(usai, usai); if (latar) break; }
+  },
+  _minta: function (p) {
+    var s = this, satu = function (x) { return API.panggil('foto.ambil', { id_foto: x.f, id_kegiatan: x.k }, { diam: true }).then(x.ok, x.no); }; if (p.length < 2) return satu(p[0]);
+    return API.panggil('foto.banyak', { daftar: p.map(function (x) { return [x.f, x.k]; }) }, { diam: true, batas: 60000 }).then(function (r) { return Promise.all(p.filter(function (x) { if (r[x.f]) x.ok(r[x.f]); return !r[x.f]; }).map(satu)); }, function (e) { if (e.code === 'JARINGAN' || e.code === 'AUTH_REQUIRED') return p.forEach(function (x) { x.no(e); }); if (/versi lama/.test(e.message)) s.satu = true; return Promise.all(p.map(satu)); });
+  },
+  /** Hemat data, 2G, atau offline: tidak mengambil apa pun yang belum diminta. */
+  hemat: function () { var n = navigator.connection || {}; return navigator.onLine === false || API.putus || !!n.saveData || /2g/.test(n.effectiveType || ''); },
+  /** Laporan teratas di layar disiapkan di latar: isi dan gambar kecil 6 laporan, lalu foto besar 3 laporan pertama. Saat ditekan sudah ada. */
+  depan: {}, duluan: function (rows) {
+    var s = this, a = rows.slice(0, 6).filter(function (r) { return r.jf && !s.depan[r.id]; }), b; if (!a.length || document.hidden || !API.token || this.hemat()) return; a.forEach(function (r) { s.depan[r.id] = 1; }); b = a.map(function (r) { return r.id; }); this.laporan(b);
+    b.map(function (id) { var p = { id: id }, d = Data.punya('lap.get', p); return d ? Promise.resolve(d) : Data._net('lap.get', p, Data.k('lap.get', p), true); }).slice(0, 3).forEach(function (p) { p.then(function (d) { if (d) s.siapkan(d); }, function () { }); });
+  },
+  /** Foto besar pertama dari laporan yang sedang dibuka, supaya langsung tajam saat diketuk atau dibuka di Live Preview. */
+  siapkan: function (d) { var s = this; if (!d.foto || this.hemat()) return; d.foto.filter(function (f) { return f.aktif; }).slice(0, 4).forEach(function (f) { s.penuh(f.id, d.id, true).catch(function () { }); }); },
+  penuh: function (f, k, nanti) { var key = 'p_' + f, s = this; if (this.m[key]) return Promise.resolve(this.m[key]); if (!nanti) { this.segera[f] = 1; if (this.antri.length) this._jadwal(); } return this.tunggu[key] = this.tunggu[key] || Kotak.ambil('gambar', key).catch(function () { }).then(function (v) { return v || s._besar(f, k, nanti).then(function (d) { Kotak.simpan('gambar', key, d).catch(function () { }); return d; }); }).then(function (v) { delete s.tunggu[key]; s.m[key] = v; s.pakai(f); return v; }, function (e) { delete s.tunggu[key]; throw e; }); },
   /** Arah foto menurut EXIF (1 = sudah tegak). Foto dari aplikasi ini selalu 1; foto hasil migrasi bisa masih mentah dari kamera HP. */
   arah: function (d) {
     var i = d.indexOf(','), s, p, j; if (!/jpe?g/.test(d.slice(0, i))) return 1; try { s = atob(d.slice(i + 1, i + 1 + 87384)); } catch (e) { return 1; } var u = function (o, kc) { var a = s.charCodeAt(o), b = s.charCodeAt(o + 1); return kc ? b << 8 | a : a << 8 | b; };
@@ -249,7 +279,7 @@ var Gambar = {
   profil: function (id, foto) { if (!foto) return Promise.resolve(''); var key = 'u_' + foto, s = this; if (this.m[key]) return Promise.resolve(this.m[key]); return this.tunggu[key] = this.tunggu[key] || Kotak.ambil('gambar', key).catch(function () { }).then(function (v) { return v || API.panggil('profil.foto', { uid: id }, { diam: true }).then(function (d) { if (d) Kotak.simpan('gambar', key, d).catch(function () { }); return d; }); }).then(function (v) { delete s.tunggu[key]; s.m[key] = v; return v; }, function () { delete s.tunggu[key]; return ''; }); },
   /** Isi semua <… data-foto="id|kegiatan"> / data-profil="id|foto" yang terlihat. */
   pasang: function (r) { $$('[data-foto]', r).forEach(function (e) { var p = e.dataset.foto.split('|'); e.removeAttribute('data-foto'); if (!p[0]) return; Gambar.kecil(p[0], p[1]).then(function (v) { if (v) e.innerHTML = '<img alt="" src="' + v + '">'; }); }); $$('[data-profil]', r).forEach(function (e) { var p = e.dataset.profil.split('|'); e.removeAttribute('data-profil'); if (!p[1]) return; Gambar.profil(p[0], p[1]).then(function (v) { if (v) e.innerHTML = '<img alt="" src="' + v + '">'; }); }); },
-  bersih: function () { this.m = {}; this.urut = []; simpanL('foto_p', null); Kotak.kosongkan('gambar').catch(function () { }); }
+  bersih: function () { this.m = {}; this.urut = []; this.kg = {}; this.depan = {}; this.segera = {}; this.satu = false; simpanL('foto_p', null); Kotak.kosongkan('gambar').catch(function () { }); }
 };
 function avatar(u, k) { var g = u.foto && Gambar.m['u_' + u.foto]; if (g) return '<span class="bulat ' + (k || '') + '"><img alt="" src="' + g + '"></span>'; return '<span class="bulat ' + (k || '') + '" data-profil="' + esc((u.id || '') + '|' + (u.foto || '')) + '">' + esc(inisial(u.nama)) + '</span>'; }
 
