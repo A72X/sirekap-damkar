@@ -3,7 +3,7 @@
    sesi, penyimpanan offline (IndexedDB), gambar, dan router instan.
    ========================================================================== */
 'use strict';
-var VERSI = '3.15.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
+var VERSI = '3.16.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
 /* ------------------------------------------------------------ utilitas */
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -103,10 +103,12 @@ function galatForm(r, er) { $$('[data-m] .galat', r).forEach(function (x) { x.re
 
 /* ------------------------------------------------------------ klien API */
 function GalatApi(code, message, fields) { this.code = code || 'SERVER'; this.message = message || 'Terjadi kesalahan.'; this.fields = fields || null; } GalatApi.prototype = Object.create(Error.prototype);
-var BACA = {}; 'banner.list banner.gambar bagi.orang bagi.list bagi.lap lonceng.list auth.boot lap.list lap.get lap.sampah galeri.list foto.kecil foto.ambil foto.banyak foto.asli foto.sering peta.data stat.data arsip.list berkas.list berkas.cek berkas.ambil skp.data skp.cek publik.logo rekap.data pdf.ambil ang.list notif.list log.list akses.get atur.get pesan.config pesan.perangkat pesan.antrean wa.sasaran wa.blast.list crm.list crm.detail kuis.saya kuis.list kuis.hasil rekrut.list dok.template.list dok.pejabat.list dok.list dok.get dok.unduh dok.job studio.data studio.gambar profil.foto migrasi.pindai migrasi.status publik.rekrutInfo publik.kuis publik.cek'.split(' ').forEach(function (a) { BACA[a] = 1; });
+var BACA = {}; 'banner.list banner.gambar bagi.orang bagi.list bagi.lap lonceng.list auth.boot lap.list lap.get lap.sampah galeri.list foto.kecil foto.ambil foto.banyak foto.asli foto.sering peta.data stat.data arsip.list berkas.list berkas.cek berkas.ambil sama.list sama.ambil nomor.list foto.dobel foto.belum skp.data skp.cek publik.logo rekap.data pdf.ambil ang.list notif.list log.list akses.get atur.get pesan.config pesan.perangkat pesan.antrean wa.sasaran wa.blast.list crm.list crm.detail kuis.saya kuis.list kuis.hasil rekrut.list dok.template.list dok.pejabat.list dok.list dok.get dok.unduh dok.job studio.data studio.gambar profil.foto migrasi.pindai migrasi.status publik.rekrutInfo publik.kuis publik.cek'.split(' ').forEach(function (a) { BACA[a] = 1; });
 var API = {
-  token: '', putus: false, ms: 0, n: 0,
-  kirim: function (isi, batas) {
+  token: '', putus: false, ms: 0, n: 0, jalan: 0,
+  /** jalan = permintaan yang sedang ditunggu. Pekerjaan latar menunggu sampai angkanya nol. */
+  kirim: function (isi, batas) { var s = this, p = this._kirim(isi, batas), u = function () { s.jalan--; }; this.jalan++; p.then(u, u); return p; },
+  _kirim: function (isi, batas) {
     this.n++; if (DEMO) return muatSkrip('js/demo-server.js').then(function () { return jeda(CFG.LATENSI == null ? 70 : CFG.LATENSI); }).then(function () { if (navigator.onLine === false || API.paksaPutus) throw new TypeError('offline'); return JSON.parse(DemoServer.post(isi)); });
     var c = new AbortController(), t = setTimeout(function () { c.abort(); }, batas || 45000);
     return fetch(CFG.GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: isi, redirect: 'follow', signal: c.signal }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(function (x) { clearTimeout(t); try { return JSON.parse(x); } catch (e) { throw new GalatApi('SETUP', 'Balasan server tidak dikenali. Periksa URL /exec dan akses "Anyone".'); } }, function (e) { clearTimeout(t); throw e; });
@@ -148,8 +150,8 @@ var Data = {
   /** Ubah data tersimpan seketika (optimistis) sambil menunggu server. */
   tambal: function (a, p, fn) { var e = this.c[this.k(a, p)]; if (e) { fn(e.d); e.h = 0; this.simpan(); } },
   duluan: function (d, segera) { var s = this, f = function () { d.forEach(function (x) { var k = s.k(x[0], x[1]); if (!s.c[k] && !s.jalan[k]) s._net(x[0], x[1] || {}, k, true); }); }; if (segera) f(); else if (window.requestIdleCallback) requestIdleCallback(f, { timeout: 2000 }); else setTimeout(f, 700); },
-  /* Salinan di HP agar aplikasi terbuka seketika dan tetap terbaca saat offline. Dihapus saat keluar. */
-  simpan: debounce(function () { if (!Sesi.id) return; var o = {}, n = 0; Object.keys(Data.c).sort(function (a, b) { return Data.c[b].t - Data.c[a].t; }).some(function (k) { if (/^(foto|studio|pdf|migrasi|atur|pesan|akses|log)\./.test(k)) return false; var s = JSON.stringify(Data.c[k].d); if (s.length > 700000) return false; n += s.length; if (n > 1800000) return true; o[k] = { d: Data.c[k].d, t: Data.c[k].t, h: Data.c[k].h }; return false; }); if (!simpanL('data_' + Sesi.id, o)) simpanL('data_' + Sesi.id, null); }, 900),
+  /* Salinan di HP agar aplikasi terbuka seketika dan tetap terbaca saat offline. Nomor Penting selalu ikut. Dihapus saat keluar. */
+  simpan: debounce(function () { if (!Sesi.id) return; var o = {}, n = 0; Object.keys(Data.c).sort(function (a, b) { return /^nomor/.test(b) - /^nomor/.test(a) || Data.c[b].t - Data.c[a].t; }).some(function (k) { if (/^(foto|studio|pdf|migrasi|atur|pesan|akses|log)\./.test(k)) return false; var s = JSON.stringify(Data.c[k].d); if (s.length > 700000) return false; n += s.length; if (n > 1800000) return true; o[k] = { d: Data.c[k].d, t: Data.c[k].t, h: Data.c[k].h }; return false; }); if (!simpanL('data_' + Sesi.id, o)) simpanL('data_' + Sesi.id, null); }, 900),
   pulihkan: function () { var o = bacaL('data_' + Sesi.id, {}); Object.keys(o).forEach(function (k) { o[k].basi = true; Data.c[k] = o[k]; }); }, bersih: function () { this.c = {}; this.jalan = {}; this.epoch++; }
 };
 function Q(a, p, o) { return Data.ambil(a, p, o); }
@@ -166,9 +168,11 @@ var Sesi = {
   gantiToken: function (t) { API.token = t; simpanL('token', t); },
   pasang: function (b, dariSimpanan) { this.boot = b; this.me = b.me; this.id = b.me.id; if (!dariSimpanan) { b._t = Date.now(); simpanL('uid', this.id); simpanL('boot_' + this.id, b); } if (Shell.siap) Shell.perbarui(); if (window.Logo && b.set) Logo.cek(b.set.LOGO_V); },
   masuk: function (u, s, ingat) { var t = this, awal = Router.tujuanAwal(), h = Halaman[awal.id], d = h && h.muat ? h.muat(awal.q) : []; Data.bersih(); return T('auth.login', { username: u, sandi: s, ingat: ingat !== false, perangkat: perangkat(), alat: Perangkat.id(), nama_alat: Perangkat.nama, url: location.origin + location.pathname.replace(/[^\/]*$/, '') }, { lengkap: true, sesudah: [['auth.boot', {}]].concat(d.slice(0, 4)), ulang: 1 }).then(function (r) { simpanL('ingat', ingat === false ? 0 : 1); simpanL('sekali', ingat === false ? 1 : null); if (ingat === false) t.tanda(true); t.gantiToken(r.data.token); Perangkat.catat(); var b = r.sesudah && r.sesudah[0]; if (b && b.ok) return b.data; return T('auth.boot').then(function (x) { t.pasang(x); return x; }); }).then(function (b) { if (b.me.id !== 'DARURAT') simpanL('uname', b.me.username || u); Antrean.proses(); if (window.Skp) Skp.muatTunda(); return b; }); },
-  segarkan: function (paksa) { if (!API.token || (!paksa && this._t && Date.now() - this._t < 20000)) return Promise.resolve(); this._t = Date.now(); return API.panggil('auth.boot', {}, { diam: true, ulang: 0 }).then(function (b) { var ubah = hashData([b.menu, b.me, b.set, b.banner]) !== hashData(Sesi.boot ? [Sesi.boot.menu, Sesi.boot.me, Sesi.boot.set, Sesi.boot.banner] : 0), h = hashData(b.ringkas) !== hashData(Sesi.boot && Sesi.boot.ringkas), nb = Sesi.boot ? (b.notif || 0) - (Sesi.boot.notif || 0) : 0; Sesi.pasang(b); Perangkat.lapor(); if (nb > 0) Lonceng.kabari(nb); if (ubah && Router.kini && !Sesi.boleh(Router.kini.id)) { roti('Hak akses Anda berubah. Menu ini tidak tersedia lagi.', 'err'); Router.ganti('beranda'); } else if ((ubah || h) && Router.kini && Router.kini.id === 'beranda') Router.segarkanDiam(); }).catch(function () { }); },
+  segarkan: function (paksa) { if (!API.token || (!paksa && this._t && Date.now() - this._t < 20000)) return Promise.resolve(); this._t = Date.now(); return API.panggil('auth.boot', {}, { diam: true, ulang: 0 }).then(function (b) { var ubah = hashData([b.menu, b.me, b.set, b.banner, b.sembunyi]) !== hashData(Sesi.boot ? [Sesi.boot.menu, Sesi.boot.me, Sesi.boot.set, Sesi.boot.banner, Sesi.boot.sembunyi] : 0), h = hashData([b.ringkas, b.skp]) !== hashData(Sesi.boot && [Sesi.boot.ringkas, Sesi.boot.skp]), nb = Sesi.boot ? (b.notif || 0) - (Sesi.boot.notif || 0) : 0; Sesi.pasang(b); Perangkat.lapor(); if (nb > 0) Lonceng.kabari(nb); if (ubah && Router.kini && !Sesi.boleh(Router.kini.id)) { roti(Sesi.disembunyikan(Router.kini.id) ? 'Menu ini baru saja disembunyikan Admin.' : 'Hak akses Anda berubah. Menu ini tidak tersedia lagi.', 'err'); Router.ganti('beranda'); } else if ((ubah || h) && Router.kini && Router.kini.id === 'beranda') Router.segarkanDiam(); }).catch(function () { }); },
   /** Aturan peran tiap halaman: bebas, khusus Admin, atau dari daftar menu kiriman server. Yang tidak punya aturan ditolak. */
-  boleh: function (menu) { var ada = Object.prototype.hasOwnProperty, h = ada.call(Halaman, menu) && Halaman[menu], m = this.boot && this.boot.menu; if (!h || !this.me) return false; if (h.bebas) return true; if (h.admin) return this.me.role === 'ADMIN'; return !!m && ada.call(m, h.menu || menu) && !!m[h.menu || menu]; },
+  boleh: function (menu) { var ada = Object.prototype.hasOwnProperty, h = ada.call(Halaman, menu) && Halaman[menu], m = this.boot && this.boot.menu; if (!h || !this.me) return false; if (h.bebas) return true; if (this.disembunyikan(menu)) return false; if (h.admin) return this.me.role === 'ADMIN'; return !!m && ada.call(m, h.menu || menu) && !!m[h.menu || menu]; },
+  /** Menu yang dimatikan Admin untuk semua orang (Pengaturan, Atur Menu). */
+  disembunyikan: function (menu) { var a = this.boot && this.boot.sembunyi; return !!a && a.indexOf(menu) > -1; },
   hak: function (f, butuh) { var l = this.me && this.me.akses ? this.me.akses[f] : 'tidak'; return butuh === 'baca' ? l !== 'tidak' : l === 'crud'; },
   hapus: function () { simpanL('token', null); simpanL('boot_' + this.id, null); simpanL('data_' + this.id, null); simpanL('uid', null); simpanL('sekali', null); simpanL('gabung', null); simpanL('alat_t', null); API.token = ''; this.boot = this.me = null; this.id = ''; Data.bersih(); Shell.siap = false; if (Simpanan.daftar) delete Simpanan.daftar.pl; },
   berakhir: function (p) { if (!API.token) return; Layar.tutup(); this.hapus(); roti(p || 'Sesi berakhir. Silakan masuk lagi.', 'err'); Router.ke('masuk'); },
@@ -228,7 +232,7 @@ var Gambar = {
   foto: function (f) {
     var m = this.MUTU[(Sesi.boot && Sesi.boot.set || {}).FOTO_MUTU] || this.MUTU.seimbang, s = this; return this.bitmap(f).then(function (b) {
       var c = s.kanvas(b, m[0]), q = .78, d = c.toDataURL('image/jpeg', q), isi = function () { return d.length * .75; }; while (isi() > m[1] && q > .58) { q -= .07; d = c.toDataURL('image/jpeg', q); } if (isi() > m[1] * 1.3) { c = s.kanvas(c, Math.max(900, Math.round(m[0] * .82))); d = c.toDataURL('image/jpeg', q); }
-      if (b.close) b.close(); return { data: d, kecil: s.versiKecil(c) };
+      if (b.close) b.close(); return { data: d, kecil: s.versiKecil(c), sidik: Sidik.hitung(c) };
     });
   },
   /** Gambar kecil dengan bentuk yang sama seperti fotonya, jadi tempatnya di kertas langsung pas. (Sebelum v3.15 selalu dipotong persegi 160 x 160.) */
@@ -326,7 +330,7 @@ var Router = {
     if (Layar.kunci) { if (this.jalur !== Layar.jalur) this.tulis(Layar.jalur); return; }   // tombol kembali tidak membatalkan unggahan
     if (API.token && !Sesi.boot) return this.tanyaPeran();
     var r = this.urai(), h = Halaman[r.id], lain = this.jaga(r.id);
-    if (lain) { if (lain === 'masuk') this.sesudahMasuk = this.jalur; else if (lain === 'beranda' && r.id !== 'masuk') roti('Menu ini tidak tersedia untuk peran Anda.', 'err'); return this.ganti(lain); }
+    if (lain) { if (lain === 'masuk') this.sesudahMasuk = this.jalur; else if (lain === 'beranda' && r.id !== 'masuk') roti(Sesi.disembunyikan(r.id) ? 'Menu ini sedang disembunyikan Admin.' : 'Menu ini tidak tersedia untuk peran Anda.', 'err'); return this.ganti(lain); }
     $$('.lembar').forEach(function (x) { x.remove(); }); document.body.style.overflow = ''; document.body.classList.remove('ada-lembar'); if (this.kini) { this.gulir[this.kini.id] = scrollY; if (this.kini.h.pergi) this.kini.h.pergi(this.kini); }
     var c = this.kini = { id: r.id, q: r.q, h: h, seq: ++this.seq, st: Simpanan[r.id] = Simpanan[r.id] || {}, basi: function () { return c.seq !== Router.seq; } }; Shell.tutupMenu(); if (h.penuh) { Shell.siap = false; $('#app').className = ''; $('#app').innerHTML = ''; } else Shell.pasang(c); this._gambar(c, false);
   },

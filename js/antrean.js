@@ -23,7 +23,7 @@ var Antrean = {
   _satu: function (x) {
     var s = this, p; x.st = 'kirim'; s.kabar();
     if (x.idk && x.isi === null) p = Promise.resolve({ id: x.idk });
-    else p = T('lap.simpan', Object.assign({ client_request_id: x.cid, jumlah_foto: x.foto.length, _rid: 'lap' + x.cid }, x.isi, x.idk ? { id: x.idk, foto_tambah: x.foto.length } : {}), { diam: true, sesudah: [['lap.list', LAP], ['auth.boot', {}]], batas: 60000 });
+    else p = T('lap.simpan', Object.assign({ client_request_id: x.cid, jumlah_foto: x.foto.length, _rid: 'lap' + x.cid }, x.isi, x.idk ? { id: x.idk, foto_tambah: x.foto.length } : {}, x.foto.some(function (f) { return f.sidik; }) ? { sidik: x.foto.reduce(function (o, f) { if (f.sidik) o[f.id] = f.sidik; return o; }, {}) } : {}), { diam: true, sesudah: [['lap.list', LAP], ['auth.boot', {}]], batas: 60000 });
     return p.then(function (r) { x.idk = r.id; x.isi = null; return s.simpan(x); }).then(function () {
       if (x.lapor) { x.lapor = false; API.panggil('lap.gagal', { id: x.idk, jumlah: x.foto.filter(function (f) { return f.st !== 'ok'; }).length }, { diam: true, netral: true }).catch(function () { }); }
       return x.foto.reduce(function (pr, f, i) { return pr.then(function () { return f.st === 'ok' ? null : s._foto(x, f, i); }); }, Promise.resolve());
@@ -42,7 +42,7 @@ var Antrean = {
   },
   ulangi: function (cid) { var s = this; this.isi.forEach(function (x) { if (!cid || x.cid === cid) { if (x.st === 'tolak') x.st = 'antri'; x.foto.forEach(function (f) { if (f.st === 'gagal') f.st = 'antri'; }); } }); this.tunda = 0; API.putus = false; s.kabar(); this.proses(); }
 };
-document.addEventListener('visibilitychange', function () { if (!document.hidden) { Antrean.proses(); Sesi.segarkan(); } });
+document.addEventListener('visibilitychange', function () { if (!document.hidden) { Antrean.proses(); Sesi.segarkan(); setTimeout(function () { Sinkron.cekOto(); }, 2500); } });
 /* satu-satunya pemeriksaan berkala: tiap 60 detik saat aktif, 180 detik saat diam, tidak pernah saat tab tersembunyi */
 var _gerak = Date.now(); ['pointerdown', 'keydown'].forEach(function (e) { document.addEventListener(e, function () { _gerak = Date.now(); }, { passive: true }); });
-(function detak() { setTimeout(function () { if (!document.hidden && API.token && navigator.onLine !== false) { Sesi.segarkan(true); Antrean.proses(); } detak(); }, Date.now() - _gerak > 120000 ? 180000 : 60000); })();
+(function detak() { setTimeout(function () { if (!document.hidden && API.token && navigator.onLine !== false) { Sesi.segarkan(true); Antrean.proses(); Sinkron.cekOto(); } detak(); }, Date.now() - _gerak > 120000 ? 180000 : 60000); })();

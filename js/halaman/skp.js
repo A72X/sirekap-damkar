@@ -26,7 +26,7 @@ var Skp = {
     return this.jalan = T('skp.cek.simpan', { ubah: Object.keys(this.kirimkan).map(function (k) { return s.kirimkan[k]; }) }, { diam: true, netral: true }).then(function () {
       Data.epoch++;                                                // balasan lama yang masih di jalan tidak boleh menimpa centang baru
       var selesai = s.kirimkan; Object.keys(Data.c).forEach(function (k) { if (k.indexOf('skp.cek|') !== 0) return; var e = Data.c[k]; e.d.orang.forEach(function (o) { var x = selesai[o.id + '|' + e.d.periode]; if (x) s.terapkan(o, x); }); e.h = hashData(e.d); });
-      s.kirimkan = {}; s.jalan = null; s.catatTunda(); Data.simpan(); if (s.isiAda(s.tunda)) return s.kirim(); s.status('Tersimpan', 'ok');
+      SkpDasbor.sudah(selesai); s.kirimkan = {}; s.jalan = null; s.catatTunda(); Data.simpan(); if (s.isiAda(s.tunda)) return s.kirim(); s.status('Tersimpan', 'ok');
     }, function (e) {
       s.jalan = null; if (e.code === 'JARINGAN' || e.code === 'SERVER_BUSY' || e.code === 'AUTH_REQUIRED') { s.tunda = s.satukan(s.kirimkan, s.tunda); s.kirimkan = {}; s.catatTunda(); s.status('Belum tersimpan, dikirim lagi saat ada sinyal', 'err'); return; }
       s.kirimkan = {}; s.catatTunda(); s.status('', ''); roti(e.message, 'err'); if (Router.kini && Router.kini.id === 'arsip') Router._gambar(Router.kini, true);
@@ -58,7 +58,7 @@ var Skp = {
     var st = c.st, s = this, pn = Sesi.me.penuh; st.per = st.per || hariIni().slice(0, 7); c.ubahSkp = Sesi.me.role === 'ADMIN';
     return this.data(st.per).then(function (d) {
       c.k = d; c.no = {}; var a = d.orang.filter(function (o) { return !st.regu || o.regu === st.regu; }), regu = []; d.orang.forEach(function (o) { if (o.regu && regu.indexOf(o.regu) < 0) regu.push(o.regu); }); a.forEach(function (o, i) { c.no[o.id] = i + 1; }); if (pn && st.buka === undefined && a[0]) st.buka = a[0].id;
-      c.el.innerHTML = '<div class="baris lipat antara">' + tab + (c.ubahSkp ? '<a class="btn garis kecil" role="link" tabindex="0" data-ke="cetak-skp">' + ik('print') + 'Pratinjau Cetak</a>' : '') + '</div><div class="kartu skp-a"><div class="baris skp-bl"><button class="tbl-ik" data-a="ck-bulan" data-n="-1" aria-label="Bulan sebelumnya">' + ik('left') + '</button><b>' + periode(st.per) + '</b><button class="tbl-ik" data-a="ck-bulan" data-n="1" aria-label="Bulan berikutnya">' + ik('right') + '</button></div>' + (pn && regu.length > 1 ? '<select class="isian" data-regu aria-label="Pilih regu"><option value="">Semua regu</option>' + regu.map(function (r) { return '<option' + (r === st.regu ? ' selected' : '') + '>' + esc(r) + '</option>'; }).join('') + '</select>' : '') + (c.ubahSkp ? '<button class="btn garis kecil" data-a="ck-libur">' + ik('calendar') + 'Hari libur</button>' : '') + '</div>' +
+      c.el.innerHTML = '<div class="baris lipat antara">' + tab + (c.ubahSkp && Sesi.boleh('cetak-skp') ? '<a class="btn garis kecil" role="link" tabindex="0" data-ke="cetak-skp">' + ik('print') + 'Pratinjau Cetak</a>' : '') + '</div><div class="kartu skp-a"><div class="baris skp-bl"><button class="tbl-ik" data-a="ck-bulan" data-n="-1" aria-label="Bulan sebelumnya">' + ik('left') + '</button><b>' + periode(st.per) + '</b><button class="tbl-ik" data-a="ck-bulan" data-n="1" aria-label="Bulan berikutnya">' + ik('right') + '</button></div>' + (pn && regu.length > 1 ? '<select class="isian" data-regu aria-label="Pilih regu"><option value="">Semua regu</option>' + regu.map(function (r) { return '<option' + (r === st.regu ? ' selected' : '') + '>' + esc(r) + '</option>'; }).join('') + '</select>' : '') + (c.ubahSkp ? '<button class="btn garis kecil" data-a="ck-libur">' + ik('calendar') + 'Hari libur</button>' : '') + '</div>' +
         '<div class="baris lipat antara skp-i">' + (pn ? '<span class="ket" id="skp-ring"></span>' : '<span class="ket">Diisi oleh Admin</span>') + '<span class="skp-lg"><i class="tg ok">' + ik('check') + '</i>Terisi<i class="tg lewat">!</i>Terlewat<i class="tg m">x</i>Libur</span><span class="skp-st" data-skp-st role="status">' + esc(s.st === 'Tersimpan' ? '' : s.st) + '</span></div>' +
         (a.length ? a.map(function (o) { return '<section class="kartu skp-k' + (s.hitung(o, d).lewat ? ' lewat' : '') + '" data-o="' + o.id + '">' + s.kartu(o, c.no[o.id], c) + '</section>'; }).join('') : '<div class="kartu kosong">' + ik('group') + '<b>' + (pn ? 'Belum ada anggota' : 'Kalender SKP belum tersedia') + '</b>' + (pn ? 'Tambahkan anggota di menu Kelola Anggota.' : 'Akun ini tidak termasuk daftar pemantauan SKP.') + '</div>');
     }, function (e) { if (e.code === 'AUTH_REQUIRED') throw e; c.k = null; c.el.innerHTML = tab + '<div class="kartu kosong" style="margin-top:16px">' + ik('warning') + '<b>' + esc(e.message) + '</b><button class="btn utama-b" data-g="ulang">' + ik('refresh') + 'Coba lagi</button></div>'; });
@@ -127,6 +127,34 @@ var LembarSkp = {
     return [{ nama: 'SKP ' + periode(d.periode), sel: br, gabung: gb, lebar: [5, 28, 22].concat(d.j.split('').map(function () { return 4.2; }), [9, 8, 7, 30]), tinggi: (function () { var t = {}; t[y + 1] = 28; return t; })(), beku: [y + 1, 3], ulang: [y, y + 1], kertas: o.kertas === 'F4' ? 14 : 9 }];
   }
 };
+/* ------------------------------------------------------------ ringkasan centang di Dashboard (v3.16)
+   Tiap anggota langsung melihat hari dan tanggal yang belum dicentang Admin. Datanya ikut auth.boot: tampil juga tanpa sinyal.
+   Server mengirim null bila Admin mematikannya untuk anggota ini (menu Kelola Anggota). */
+var SkpDasbor = {
+  TAMPIL: 12,
+  /** Bulan ini lalu bulan lalu, ditambah centang Admin sendiri yang belum sampai server. */
+  bulan: function () {
+    var b = Sesi.boot && Sesi.boot.skp, u = b && window.Skp ? Skp.satukan(Skp.kirimkan, Skp.tunda) : {}; if (!b) return [];
+    return [b.kini, b.lalu].filter(Boolean).map(function (d) { var o = { cek: d.cek.slice(), ct: {} }, x = u[Sesi.id + '|' + d.periode]; if (x) Skp.terapkan(o, x); return { d: d, h: Skp.hitung(o, { periode: d.periode, hari: hariIni(), j: d.j }) }; });
+  },
+  hari: ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'],
+  kotak: function (per, i, k) { var n = hariKe(per, i); return '<span class="sd-t ' + k + '" role="listitem"><small>' + HR[n] + '</small><b>' + i + '</b><span class="sr"> ' + esc(this.hari[n] + ' ' + i + ' ' + periode(per) + (k === 'kini' ? ', hari ini' : '') + ', belum dicentang') + '</span></span>'; },
+  html: function (st) {
+    var a = this.bulan(), s = this; if (!a.length) return ''; var d = a[0].d, h = a[0].h, l = a[1], per = d.periode, n = h.kosong.length, semua = st && st.skpSemua, tampak = semua || n <= this.TAMPIL ? h.kosong : h.kosong.slice(-this.TAMPIL + 1), kerja = h.hari.slice(0, h.t).filter(function (k) { return k === 'ok' || k === 'lewat'; }).length;
+    var ini = h.t >= 1 && h.t <= d.j.length ? h.hari[h.t - 1] : '', nm = ini && this.hari[hariKe(per, h.t)] + ' ' + h.t, buka = Sesi.boleh('arsip'), bl = periode(per).split(' ')[0];
+    var teks = n ? '<b>' + n + ' hari belum dicentang Admin</b>' : kerja || h.isi ? '<b>Semua hari kerja sudah dicentang</b>' : '<b>Belum ada hari kerja yang lewat</b>';
+    var kini = ini === 'ok' ? 'Hari ini, ' + nm + ', sudah dicentang.' : ini === 'kini' ? 'Hari ini, ' + nm + ', belum dicentang.' : ini === 'l' ? 'Hari ini, ' + nm + ', libur' + (d.nl[h.t] && d.nl[h.t] !== 'Libur' ? ' ' + d.nl[h.t] : '') + '.' : ini === 'm' ? 'Hari ini, ' + nm + ', akhir pekan.' : '';
+    return '<section class="kartu sd' + (n ? ' ada' : ' beres') + '" aria-label="Centang SKP saya"><div class="sd-a"><span class="ik-b ' + (n ? 'a' : 'h') + '">' + ik(n ? 'fact_check' : 'check_circle') + '</span><div class="isi-penuh"><h2>Centang SKP ' + esc(bl) + '</h2><p>' + teks + '</p></div>' + (buka ? '<a class="btn kecil garis" role="link" tabindex="0" data-ke="arsip?t=cek" aria-label="Lihat kalender centang SKP">' + ik('calendar') + '<span>Kalender</span></a>' : '') + '</div>' +
+      '<div class="sd-b"><div class="rel" role="img" aria-label="' + h.isi + ' dari ' + h.kerja + ' hari kerja sudah dicentang"><i style="width:' + h.persen + '%"></i></div><span>' + h.isi + ' dari ' + h.kerja + ' hari kerja</span></div>' +
+      (n ? '<div class="sd-g" role="list" aria-label="Tanggal yang belum dicentang">' + (tampak.length < n ? '<button type="button" class="sd-t lagi" data-a="skp-semua" aria-label="Tampilkan ' + (n - tampak.length) + ' tanggal lain"><small>lagi</small><b>+' + (n - tampak.length) + '</b></button>' : '') + tampak.map(function (i) { return s.kotak(per, i, 'lewat'); }).join('') + '</div>' : '') +
+      (kini ? '<p class="sd-k ' + ini + '">' + ik(ini === 'ok' ? 'check' : ini === 'kini' ? 'clock' : 'calendar') + '<span>' + esc(kini) + '</span></p>' : '') + (l && l.h.kosong.length ? '<p class="sd-k lalu">' + ik('history') + '<span>' + this.teksLalu(l) + '</span></p>' : '') + '</section>';
+  },
+  /** "Bulan lalu (November): 2 hari belum dicentang, Sen 3 dan Kam 20." */
+  teksLalu: function (l) { var per = l.d.periode, k = l.h.kosong, a = k.slice(0, 6).map(function (i) { return HR[hariKe(per, i)] + ' ' + i; }); return 'Bulan lalu (' + esc(periode(per).split(' ')[0]) + '): <b>' + k.length + ' hari</b> belum dicentang, ' + a.join(', ') + (k.length > 6 ? ', dan ' + (k.length - 6) + ' lainnya' : '') + '.'; },
+  /** Centang Admin untuk dirinya sendiri sudah diterima server: ringkasannya ikut benar tanpa menunggu auth.boot berikutnya. */
+  sudah: function (u) { var b = Sesi.boot && Sesi.boot.skp; if (!b) return; [b.kini, b.lalu].forEach(function (d) { var x = d && u[Sesi.id + '|' + d.periode]; if (x) { var o = { cek: d.cek, ct: {} }; Skp.terapkan(o, x); d.cek = o.cek; } }); }
+};
+
 Halaman['cetak-skp'] = {
   admin: true, judul: 'Pratinjau Cetak SKP', sub: 'Lanskap A4/F4 siap cetak, atau unduh Excel', muat: function () { return [['skp.cek', { periode: hariIni().slice(0, 7) }]]; }, fab: function () { return { i: 'print', a: 'cetak', l: 'Cetak atau simpan PDF' }; },
   render: function (c) {

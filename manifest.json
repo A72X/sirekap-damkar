@@ -1,3 +1,4 @@
 { "name": "SIREKAP DAMKAR", "short_name": "SIREKAP", "description": "Rekapitulasi laporan kegiatan pemadam kebakaran", "lang": "id", "start_url": "./", "scope": "./", "display": "standalone", "orientation": "portrait-primary", "background_color": "#0A00B4", "theme_color": "#0A00B4",
   "icons": [ { "src": "img/ikon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }, { "src": "img/ikon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }, { "src": "img/ikon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" } ],
+  "share_target": { "action": "./bagikan", "method": "POST", "enctype": "multipart/form-data", "params": { "title": "judul", "text": "teks", "files": [ { "name": "foto", "accept": ["image/*"] } ] } },
   "shortcuts": [ { "name": "Input Laporan", "url": "./#/input" }, { "name": "Daftar Laporan", "url": "./#/daftar" } ] }
