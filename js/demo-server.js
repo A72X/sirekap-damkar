@@ -130,7 +130,7 @@ var GAS=(function(SpreadsheetApp,DriveApp,DocumentApp,SlidesApp,MimeType,Propert
    daftar kejadian notifikasi, dan sumber kontak CRM.
    TIDAK ada rahasia di berkas ini. Semua rahasia ada di Script Properties.
    ========================================================================== */
-var APP_VERSI = '3.12.0';
+var APP_VERSI = '3.13.0';
 var APP_NAMA = 'SIREKAP DAMKAR';
 var SESI_JAM = 72;                       // masa berlaku sesi biasa, 3 hari
 var SESI_INGAT_HARI = 30;                // masa berlaku bila "Ingat saya" dicentang; diperpanjang otomatis selama dipakai
@@ -152,6 +152,7 @@ var SCHEMA = {
   FOTO: { pk: 'id_foto', tahunan: true, cols: ['id_foto', 'id_kegiatan', 'drive_file_id', 'drive_url', 'urutan', 'ukuran_tampil', 'aktif', 'status_unggah', 'dibuat', 'keterangan'], angka: ['urutan'] },
   RIWAYAT_PDF: { pk: 'id_pdf', cols: ['id_pdf', 'jenis', 'periode', 'id_user', 'drive_file_id', 'drive_url', 'dibuat', 'nama', 'ukuran', 'id_kegiatan', 'oleh'], angka: ['ukuran'] },
   ARSIP_BERKAS: { pk: 'id', cols: ['id', 'id_user', 'judul', 'nama_file', 'ext', 'ukuran', 'sidik', 'drive_file_id', 'drive_url', 'dibuat'], angka: ['ukuran'] },
+  KET_FOTO: { pk: 'id_kegiatan', cols: ['id_kegiatan', 'aktif', 'diubah', 'oleh'] },          // laporan yang keterangan fotonya dinyalakan; tulisannya sendiri di FOTO.keterangan
   SKP_MONITORING: { pk: ['id_user', 'periode'], cols: ['id_user', 'periode', 'jumlah_kegiatan', 'target', 'status', 'id_pdf'], angka: ['jumlah_kegiatan', 'target'] },
   SKP_CEK: { pk: ['id_user', 'periode'], cols: ['id_user', 'periode', 'hari', 'catatan', 'catatan_tgl', 'diubah', 'oleh'] },
   SKP_LIBUR: { pk: 'tanggal', cols: ['tanggal', 'jenis', 'oleh'] },
@@ -1034,7 +1035,7 @@ function apiLapGet_(p, me) {
   return Object.assign(ringkasKg_(r, nama), {
     milik: me.penuh || r.id_user === me.id, uraian: r.uraian, lat: r.lat, lng: r.lng, dibuat: r.dibuat, diubah: r.diubah, idpdf: r.id_pdf,
     pelapor: { nama: u.nama || nama[r.id_user], nrp: u.nrp || '', jabatan: u.jabatan || '' }, komandan: komandan ? { nama: komandan.nama, nrp: komandan.nrp, jabatan: komandan.jabatan } : null,
-    foto: foto.map(function (f) { return { id: f.id_foto, urutan: f.urutan, ukuran: f.ukuran_tampil || '50', aktif: f.aktif !== 'TIDAK', ket: f.keterangan }; })
+    ketFoto: (DB.get('KET_FOTO', p.id) || {}).aktif === 'YA', foto: foto.map(function (f) { return { id: f.id_foto, urutan: f.urutan, ukuran: f.ukuran_tampil || '50', aktif: f.aktif !== 'TIDAK', ket: f.keterangan }; })
   });
 }
 
@@ -1113,6 +1114,10 @@ function apiFotoAtur_(p, me) {
     var r = DB.get(tf, f.id); if (!r || r.id_kegiatan !== p.id) return;
     DB.update(tf, f.id, { urutan: Number(f.urutan) || r.urutan, ukuran_tampil: ['Full', '50', '33', '25', '40', '60', '80', '100'].indexOf(String(f.ukuran)) > -1 ? String(f.ukuran) : r.ukuran_tampil, aktif: f.aktif === false ? 'TIDAK' : 'YA', keterangan: f.ket === undefined ? r.keterangan : bersih_(f.ket, 200) }); n++;
   });
+  if (p.ket !== undefined) {                                       // sakelar Keterangan foto di Live Preview
+    var sw = { aktif: p.ket ? 'YA' : 'TIDAK', diubah: nowIso_(), oleh: me.id };
+    if (DB.get('KET_FOTO', p.id)) DB.update('KET_FOTO', p.id, sw); else if (p.ket) DB.insert('KET_FOTO', [Object.assign({ id_kegiatan: p.id }, sw)]);
+  }
   var utama = DB.cari(tf, { id_kegiatan: p.id }).filter(function (x) { return x.aktif !== 'TIDAK'; }).sort(function (a, b) { return a.urutan - b.urutan; })[0];
   if (utama && utama.id_foto !== kg.foto_utama) DB.update(tabelTahun_('KEGIATAN', tahunId_(p.id)), p.id, { foto_utama: utama.id_foto });
   return n;
@@ -1171,7 +1176,7 @@ function bersihkanTerhapus_() {
       DB.cari(t, { dihapus: 'YA' }).filter(function (r) { return r.waktu_hapus && r.waktu_hapus < batas; }).slice(0, 40).forEach(function (r) {
         var foto = DB.cari(tf, { id_kegiatan: r.id_kegiatan });
         foto.forEach(function (f) { buangBerkasKita_(f.id_foto, f.drive_file_id); });
-        DB.hapus(tf, foto.map(function (f) { return f.id_foto; })); DB.update(t, r.id_kegiatan, { dihapus: 'PERMANEN' });
+        DB.hapus(tf, foto.map(function (f) { return f.id_foto; })); DB.hapus('KET_FOTO', [r.id_kegiatan]); DB.update(t, r.id_kegiatan, { dihapus: 'PERMANEN' });
       });
     });
   });
@@ -3110,10 +3115,11 @@ GAS.jalan(function (A) {
     A.simpanSetelan({ ALAMAT_INSTANSI: 'Jl. Contoh No. 113, Kota Contoh', NOTIF_WA_AKTIF: 'YA', NOTIF_EMAIL_AKTIF: 'YA', APP_URL: location.origin + location.pathname.replace(/[^\/]*$/, ''), REKRUT_BUKA: 'YA', REKRUT_KUOTA: '{"Pemadaman":4,"Medis":2,"Logistik":2}', EMAIL_PIMPINAN: 'pimpinan@contoh.id', SKP_KOP1: 'PEMERINTAH KABUPATEN CONTOH', SKP_TTD_NAMA: '', DAFTAR_REGU: 'Regu A, Regu B, Regu C' });
     /* centang SKP harian: bulan lalu lengkap, bulan ini sampai kemarin, dengan beberapa tanggal terlewat */
     var cek = []; [0, -1].forEach(function (g) { var p = A.geser(bl, g), n = new Date(Number(p.slice(0, 4)), Number(p.slice(5)), 0).getDate(); U.forEach(function (u, k) { if (!u[7] || (u[6] === 'RELAWAN')) return; var h = []; for (var d = 1; d <= n; d++) { var w = new Date(Number(p.slice(0, 4)), Number(p.slice(5)) - 1, d).getDay(); if (w === 0 || w === 6 || p.slice(5) + '-' + P(d) === '12-25' || (g === 0 && d > kini - 1)) continue; if (g === 0 && k > 1 && d > kini - 1 - k * 1.2 && acak(3)) continue; h.push(d); } cek.push({ id_user: 'USR-' + u[0], periode: p, hari: h.join(','), catatan: u[0] === 'SITI' && g === 0 ? 'Pelatihan medis tanggal 7-8' : '', catatan_tgl: u[0] === 'HENDRA' && g === 0 && kini > 3 ? '{"3":"Dinas luar"}' : '', oleh: 'Admin Posko' }); }); }); D.insert('SKP_CEK', cek);
-    var per = {}, no = {}; [0, -1, -2, -3, -4, -5, -7, -9, -12].forEach(function (g) { var p = A.geser(bl, g), n = g === 0 ? Math.max(6, Math.round(kini * 1.5)) : g > -4 ? 30 : 9; for (var i = 0; i < n; i++) { var d = g === 0 ? 1 + acak(kini) : 1 + acak(28), uu = U[[2, 2, 3, 3, 4, 5, 1, 0, 5, 7][acak(10)]], x = X[bobot[acak(12)]], u = acak(x[2].length); daftar.push({ p: p, tgl: p + '-' + P(d), jm: P(7 + acak(14)) + ':' + P(acak(4) * 15), u: uu, x: x, i: u }); } });
+    var KET = ['Kondisi kebakaran saat regu tiba di lokasi', 'Pemadaman titik api utama dari sisi timur', 'Pendinginan dilakukan bertahap sampai titik panas hilang, dibantu warga yang membuka akses air dari sumur terdekat', 'Pemeriksaan sisa bara', 'Regu bersiap kembali ke posko'], sakelar = [], per = {}, no = {}; [0, -1, -2, -3, -4, -5, -7, -9, -12].forEach(function (g) { var p = A.geser(bl, g), n = g === 0 ? Math.max(6, Math.round(kini * 1.5)) : g > -4 ? 30 : 9; for (var i = 0; i < n; i++) { var d = g === 0 ? 1 + acak(kini) : 1 + acak(28), uu = U[[2, 2, 3, 3, 4, 5, 1, 0, 5, 7][acak(10)]], x = X[bobot[acak(12)]], u = acak(x[2].length); daftar.push({ p: p, tgl: p + '-' + P(d), jm: P(7 + acak(14)) + ':' + P(acak(4) * 15), u: uu, x: x, i: u }); } });
     daftar.sort(function (a, b) { return a.tgl + a.jm < b.tgl + b.jm ? -1 : 1; });
-    daftar.forEach(function (r, n) { var y = r.tgl.slice(0, 4); if (!A.ssAda(y)) A.buatTahun(y); no[y] = (no[y] || 0) + 1; var pus = [[0, 0], [.031, .042], [-.028, .05], [.05, .012], [-.05, .02]][acak(5)], id = 'KGT-' + y + '-D' + ('000' + no[y]).slice(-4), jf = 1 + acak(6), akhir = daftar.length - n, foto = [], bulanIni = r.p >= A.geser(bl, -1), kurang = akhir === 4 || akhir === 9; for (var q = 0; q < jf; q++) foto.push('demo-' + id + '-' + q); var k = { id_kegiatan: id, client_request_id: 'demo' + id, tanggal: r.tgl, jam_mulai: '', jam_selesai: '', jenis_kegiatan: akhir < 60 ? (r.x[2][r.i].split('.')[0]) : r.x[0], lokasi_teks: '', lat: acak(10) < 7 ? String((-5.147 + pus[0] + (acak(1000) + acak(1000) + acak(1000) - 1500) / 42000).toFixed(6)) : '', lng: String((119.44 + pus[1] + (acak(1000) + acak(1000) + acak(1000) - 1500) / 42000).toFixed(6)), uraian: acak(6) ? (akhir < 60 ? r.x[2][r.i].split('. ').slice(1).join('. ') : r.x[2][r.i]) : '', id_user: 'USR-' + r.u[0], regu: r.u[3], jumlah_foto: jf, foto_target: kurang ? jf + 2 : jf, status_unggah: akhir === 9 ? 'Gagal' : kurang ? 'Antrean' : 'Terkirim', dihapus: 'TIDAK', dibuat: r.tgl + ' ' + r.jm + ':30', no_urut: no[y], foto_utama: foto[0], id_pdf: acak(5) < 2 ? 'x' : '' }; r.k = k; (per[y] = per[y] || { k: [], f: [] }).k.push(k); foto.forEach(function (f, q) { var v = (q + r.i) % 3, gb = gbr(r.x[1], v), fl = G.DriveApp.createFolder('x').createFile(gb.b); L.S.cache['th_' + f] = { v: JSON.stringify(gb.k), x: 9e15 }; per[y].f.push({ id_foto: f, id_kegiatan: id, drive_file_id: fl.getId(), drive_url: fl.getUrl(), urutan: q + 1, ukuran_tampil: '50', aktif: 'YA', status_unggah: 'Terkirim', dibuat: k.dibuat, keterangan: q ? '' : { api: 'Pemadaman titik api utama', pohon: 'Pemotongan batang pohon', patroli: 'Unit armada di lokasi', edukasi: 'Pemaparan materi', latih: 'Peserta di area latihan' }[r.x[1]] }); }); });
-    Object.keys(per).forEach(function (y) { D.insert(A.tahun('KEGIATAN', y), per[y].k); D.insert(A.tahun('FOTO', y), per[y].f); }); var sk = {}; daftar.forEach(function (r) { sk['USR-' + r.u[0] + '|' + r.p] = 1; }); Object.keys(sk).forEach(function (s) { s = s.split('|'); A.hitungSkp(s[0], s[1]); });
+    daftar.forEach(function (r, n) { var y = r.tgl.slice(0, 4); if (!A.ssAda(y)) A.buatTahun(y); no[y] = (no[y] || 0) + 1; var pus = [[0, 0], [.031, .042], [-.028, .05], [.05, .012], [-.05, .02]][acak(5)], id = 'KGT-' + y + '-D' + ('000' + no[y]).slice(-4), jf = 1 + acak(6), akhir = daftar.length - n, foto = [], bulanIni = r.p >= A.geser(bl, -1), kurang = akhir === 4 || akhir === 9; for (var q = 0; q < jf; q++) foto.push('demo-' + id + '-' + q); var k = { id_kegiatan: id, client_request_id: 'demo' + id, tanggal: r.tgl, jam_mulai: '', jam_selesai: '', jenis_kegiatan: akhir < 60 ? (r.x[2][r.i].split('.')[0]) : r.x[0], lokasi_teks: '', lat: acak(10) < 7 ? String((-5.147 + pus[0] + (acak(1000) + acak(1000) + acak(1000) - 1500) / 42000).toFixed(6)) : '', lng: String((119.44 + pus[1] + (acak(1000) + acak(1000) + acak(1000) - 1500) / 42000).toFixed(6)), uraian: acak(6) ? (akhir < 60 ? r.x[2][r.i].split('. ').slice(1).join('. ') : r.x[2][r.i]) : '', id_user: 'USR-' + r.u[0], regu: r.u[3], jumlah_foto: jf, foto_target: kurang ? jf + 2 : jf, status_unggah: akhir === 9 ? 'Gagal' : kurang ? 'Antrean' : 'Terkirim', dihapus: 'TIDAK', dibuat: r.tgl + ' ' + r.jm + ':30', no_urut: no[y], foto_utama: foto[0], id_pdf: acak(5) < 2 ? 'x' : '' }; r.k = k; (per[y] = per[y] || { k: [], f: [] }).k.push(k); var nyala = r.x[1] === 'api' && akhir < 60; if (nyala) sakelar.push({ id_kegiatan: id, aktif: 'YA', diubah: k.dibuat, oleh: k.id_user });          // beberapa laporan contoh sudah memakai keterangan foto
+      foto.forEach(function (f, q) { var v = (q + r.i) % 3, gb = gbr(r.x[1], v), fl = G.DriveApp.createFolder('x').createFile(gb.b); L.S.cache['th_' + f] = { v: JSON.stringify(gb.k), x: 9e15 }; per[y].f.push({ id_foto: f, id_kegiatan: id, drive_file_id: fl.getId(), drive_url: fl.getUrl(), urutan: q + 1, ukuran_tampil: '50', aktif: 'YA', status_unggah: 'Terkirim', dibuat: k.dibuat, keterangan: nyala ? KET[(q + r.i) % KET.length] : q ? '' : { api: 'Pemadaman titik api utama', pohon: 'Pemotongan batang pohon', patroli: 'Unit armada di lokasi', edukasi: 'Pemaparan materi', latih: 'Peserta di area latihan' }[r.x[1]] }); }); });
+    Object.keys(per).forEach(function (y) { D.insert(A.tahun('KEGIATAN', y), per[y].k); D.insert(A.tahun('FOTO', y), per[y].f); }); D.insert('KET_FOTO', sakelar); var sk = {}; daftar.forEach(function (r) { sk['USR-' + r.u[0] + '|' + r.p] = 1; }); Object.keys(sk).forEach(function (s) { s = s.split('|'); A.hitungSkp(s[0], s[1]); });
     var jam = function (m) { return A.Utilities.formatDate(new Date(Date.now() - m * 6e4), 'Asia/Makassar', 'yyyy-MM-dd HH:mm:ss'); }, akh = daftar[daftar.length - 1].k;
     /* laporan yang dibagikan antaranggota */
     var bg = [], ambilOrang = function (u, n) { return daftar.filter(function (r) { return r.u[0] === u; }).slice(-1 - n)[0].k; };

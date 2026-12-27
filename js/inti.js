@@ -3,7 +3,7 @@
    sesi, penyimpanan offline (IndexedDB), gambar, dan router instan.
    ========================================================================== */
 'use strict';
-var VERSI = '3.12.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
+var VERSI = '3.13.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
 /* ------------------------------------------------------------ utilitas */
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -132,7 +132,8 @@ window.addEventListener('online', function () { API.putus = false; Jaringan.gamb
 var Data = {
   c: {}, jalan: {}, epoch: 0, antre: null, SEGAR: 30000,
   k: function (a, p) { return a + '|' + JSON.stringify(p || {}); },
-  ambil: function (a, p, o) { o = o || {}; var k = this.k(a, p), e = this.c[k]; if (e && !o.paksa && !e.tulis) { if (e.basi || Date.now() - e.t > (o.ttl == null ? this.SEGAR : o.ttl)) this._net(a, p, k, true); return Promise.resolve(e.d); } if (e && e.tulis && navigator.onLine === false) return Promise.resolve(e.d); var s = this; return this._net(a, o.paksa ? Object.assign({ _fresh: true }, p) : p, k, false).catch(function (er) { if (e && er.code === 'JARINGAN') return e.d; throw er; }); },
+  /** o.baru: simpanan yang sudah lama tidak dipakai, tunggu data dari server (kecuali sedang offline). */
+  ambil: function (a, p, o) { o = o || {}; var k = this.k(a, p), e = this.c[k]; if (e && !o.paksa && !e.tulis && !(o.baru && (e.basi || Date.now() - e.t > this.SEGAR))) { if (e.basi || Date.now() - e.t > (o.ttl == null ? this.SEGAR : o.ttl)) this._net(a, p, k, true); return Promise.resolve(e.d); } if (e && e.tulis && navigator.onLine === false) return Promise.resolve(e.d); var s = this; return this._net(a, o.paksa ? Object.assign({ _fresh: true }, p) : p, k, false).catch(function (er) { if (e && er.code === 'JARINGAN') return e.d; throw er; }); },
   punya: function (a, p) { var e = this.c[this.k(a, p)]; return e && !e.tulis ? e.d : null; },
   _net: function (a, p, k, latar) {
     var s = this, ep = this.epoch; if (this.jalan[k]) return this.jalan[k];
@@ -145,7 +146,7 @@ var Data = {
   },
   setelahTulis: function (minta, hasil) { this.epoch++; var c = this.c, s = this; Object.keys(c).forEach(function (k) { c[k].basi = c[k].tulis = true; }); (hasil || []).forEach(function (r, i) { if (r && r.ok && minta[i]) { s.c[s.k(minta[i][0], minta[i][1])] = { d: r.data, t: Date.now(), h: hashData(r.data) }; if (minta[i][0] === 'auth.boot') Sesi.pasang(r.data); } }); this.simpan(); },
   /** Ubah data tersimpan seketika (optimistis) sambil menunggu server. */
-  tambal: function (a, p, fn) { var e = this.c[this.k(a, p)]; if (e) { fn(e.d); e.h = 0; } },
+  tambal: function (a, p, fn) { var e = this.c[this.k(a, p)]; if (e) { fn(e.d); e.h = 0; this.simpan(); } },
   duluan: function (d, segera) { var s = this, f = function () { d.forEach(function (x) { var k = s.k(x[0], x[1]); if (!s.c[k] && !s.jalan[k]) s._net(x[0], x[1] || {}, k, true); }); }; if (segera) f(); else if (window.requestIdleCallback) requestIdleCallback(f, { timeout: 2000 }); else setTimeout(f, 700); },
   /* Salinan di HP agar aplikasi terbuka seketika dan tetap terbaca saat offline. Dihapus saat keluar. */
   simpan: debounce(function () { if (!Sesi.id) return; var o = {}, n = 0; Object.keys(Data.c).sort(function (a, b) { return Data.c[b].t - Data.c[a].t; }).some(function (k) { if (/^(foto|studio|pdf|migrasi|atur|pesan|akses|log)\./.test(k)) return false; var s = JSON.stringify(Data.c[k].d); if (s.length > 700000) return false; n += s.length; if (n > 1800000) return true; o[k] = { d: Data.c[k].d, t: Data.c[k].t, h: Data.c[k].h }; return false; }); if (!simpanL('data_' + Sesi.id, o)) simpanL('data_' + Sesi.id, null); }, 900),

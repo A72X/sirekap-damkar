@@ -9,14 +9,29 @@ var Susun = {
   per: function (u) { u = String(u); return u === '25' ? 4 : u === '33' ? 3 : /^(Full|100|80)$/.test(u) ? 1 : 2; },
   /** Kop selalu satu baris: huruf mengecil bila teksnya panjang. */
   ukuranKop: function (t) { var g = this.g = this.g || document.createElement('canvas').getContext('2d'), z = this.KOP; g.font = 'bold 100px Helvetica, Arial, sans-serif'; return Math.max(6, Math.min(z, (this.W - this.M * 2) / (g.measureText(t).width / 100))); },
-  /** foto: [{r: lebar/tinggi, n: 1-4 per baris, gr: kelompok}] -> halaman: [[{i, x, y, w, h}]], y dari tepi atas kertas. Kelompok yang berganti selalu mulai di halaman baru. */
+  /* Garis hitam sedikit di bawah kop, selebar area foto, hanya di halaman pertama. y dari tepi atas kertas. */
+  GARIS: { y: 59, t: 1.5 },
+  /* Keterangan foto: Helvetica Z pt, tinggi baris LD, berjarak SELA dari foto. Lebar huruf diambil dari tabel ini (per 1000, mulai spasi),
+     bukan diukur browser: huruf bawaan tiap HP berbeda, padahal pergantian barisnya harus sama dengan PDF. */
+  Z: 9.5, LD: 12, SELA: 4, HURUF: [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584],
+  lebar: function (t) { var s = this; return String(t).split('').reduce(function (n, h) { var k = h.charCodeAt(0); if (k > 159) { if (h === '\u2014' || h === '\u2026') return n + 1000; k = h.normalize ? h.normalize('NFD').charCodeAt(0) : 97; } return n + (s.HURUF[k - 32] || 556); }, 0) * this.Z / 1000; },
+  rapi: function (t) { return Pdf.aman(t).replace(/\s+/g, ' ').trim(); },
+  /** Keterangan -> baris-baris selebar w. Kata yang lebih panjang dari w dipotong per huruf. */
+  bungkus: function (t, w) {
+    var s = this, out = [], c = ''; t = this.rapi(t); if (!t) return out;
+    t.split(' ').forEach(function (k) { var x = c ? c + ' ' + k : k; if (s.lebar(x) <= w) { c = x; return; } if (c) out.push(c); while (s.lebar(k) > w && k.length > 1) { var n = k.length - 1; while (n > 1 && s.lebar(k.slice(0, n)) > w) n--; out.push(k.slice(0, n)); k = k.slice(n); } c = k; }); out.push(c); return out;
+  },
+  /** foto: [{r: lebar/tinggi, n: 1-4 per baris, gr: kelompok, ket: keterangan}] -> halaman: [[{i, x, y, w, h, b, by, bh}]], y dari tepi atas kertas. Kelompok yang berganti selalu mulai di halaman baru.
+      ket tidak diisi = tanpa ruang keterangan. ket '' = ruangnya tetap ada satu baris, supaya kertas di layar dan PDF sama. b = baris tulisan, by = tepi atasnya, bh = tingginya. */
   halaman: function (foto) {
-    var s = this, L = this.W - this.M * 2, G = this.G, atas = this.KOP + 18, baris = [], b = null, isi = 0, gr;
-    foto.forEach(function (f, i) { var p = 1 / f.n, putus = b && f.gr !== gr; gr = f.gr; if (!b || putus || isi + p > 1.001) { baris.push(b = { a: [], putus: putus }); isi = 0; } b.a.push({ i: i, r: f.r, n: f.n }); b.isi = isi += p; });
-    baris.forEach(function (q) { var k = q.a.length, sr = q.a.reduce(function (t, f) { return t + f.r; }, 0), l = q.isi > .99 ? L - G * (k - 1) : q.a.reduce(function (t, f) { return t + (L - (f.n - 1) * G) / f.n; }, 0); q.h = Math.min(l / sr, s.H - s.M * 2 - atas, k > 1 || q.a[0].n > 1 ? 460 : 9999); });
-    var hal = [], kini = [], sum = 0, maks = function () { return s.H - s.M * 2 - (hal.length ? 0 : atas); }, tutup = function () {
-      var m = maks(), sela = G * (kini.length - 1), z = Math.min(1, (m - sela) / sum), y = s.M + (hal.length ? 0 : atas), out = []; kini.forEach(function (q) { var h = q.h * z, lb = q.a.reduce(function (t, f) { return t + f.r * h; }, 0) + G * (q.a.length - 1), x = (s.W - lb) / 2; q.a.forEach(function (f) { out.push({ i: f.i, x: x, y: y, w: f.r * h, h: h }); x += f.r * h + G; }); y += h + G; }); hal.push(out); kini = []; sum = 0; };
-    baris.forEach(function (q) { var z = (maks() - G * kini.length) / (sum + q.h); if (kini.length && (q.putus || z < .86)) tutup(); kini.push(q); sum += q.h; }); if (kini.length || !hal.length) { if (kini.length) tutup(); else hal.push([]); } return hal;
+    var s = this, L = this.W - this.M * 2, G = this.G, atas = this.KOP + 25, baris = [], b = null, isi = 0, gr;
+    foto.forEach(function (f, i) { var p = 1 / f.n, putus = b && f.gr !== gr; gr = f.gr; if (!b || putus || isi + p > 1.001) { baris.push(b = { a: [], putus: putus }); isi = 0; } b.a.push({ i: i, r: f.r, n: f.n, k: f.ket }); b.isi = isi += p; });
+    var ruang = function (q, h) { return q.a.reduce(function (t, f) { return f.k === undefined ? t : Math.max(t, s.SELA + s.LD * Math.max(1, s.bungkus(f.k, f.r * h).length)); }, 0); },          // tinggi keterangan satu baris foto
+      muatkan = function (a, m) { var z = 1, i, t, k; for (i = 0; i < 40; i++) { t = k = 0; a.forEach(function (q) { t += q.h; k += ruang(q, q.h * z); }); if (t * z + k <= m + .01) break; z = Math.min(z - .0001, (m - k) / t); } return Math.max(.05, z); };          // foto mengecil, hurufnya tetap: diulang karena foto yang lebih sempit bisa menambah baris
+    baris.forEach(function (q) { var k = q.a.length, sr = q.a.reduce(function (t, f) { return t + f.r; }, 0), l = q.isi > .99 ? L - G * (k - 1) : q.a.reduce(function (t, f) { return t + (L - (f.n - 1) * G) / f.n; }, 0); q.h = Math.min(l / sr, k > 1 || q.a[0].n > 1 ? 460 : 9999); q.h *= muatkan([q], s.H - s.M * 2 - atas); q.t = ruang(q, q.h); });
+    var hal = [], kini = [], sum = 0, ket = 0, maks = function () { return s.H - s.M * 2 - (hal.length ? 0 : atas); }, tutup = function () {
+      var z = muatkan(kini, maks() - G * (kini.length - 1)), y = s.M + (hal.length ? 0 : atas), out = []; kini.forEach(function (q) { var h = q.h * z, t = ruang(q, h), lb = q.a.reduce(function (t, f) { return t + f.r * h; }, 0) + G * (q.a.length - 1), x = (s.W - lb) / 2; q.a.forEach(function (f) { var o = { i: f.i, x: x, y: y, w: f.r * h, h: h }; if (f.k !== undefined) { o.b = s.bungkus(f.k, o.w); o.by = y + h + s.SELA; o.bh = t - s.SELA; } out.push(o); x += f.r * h + G; }); y += h + t + G; }); hal.push(out); kini = []; sum = ket = 0; };
+    baris.forEach(function (q) { var z = (maks() - G * kini.length - ket - q.t) / (sum + q.h); if (kini.length && (q.putus || z < .86)) tutup(); kini.push(q); sum += q.h; ket += q.t; }); if (kini.length || !hal.length) { if (kini.length) tutup(); else hal.push([]); } return hal;
   }
 };
 var Pdf = {
@@ -41,11 +56,12 @@ var Pdf = {
         selesai: function (judul) { doc.setTitle(s.aman(judul || '')); doc.setCreator('SIREKAP DAMKAR'); return doc.save().then(function (b) { return new Blob([b], { type: 'application/pdf' }); }); } };
       d.halaman(); return d; }); });
   },
-  /** Laporan satu kegiatan: kop satu baris di tengah lalu foto, tanpa nomor laporan dan tanpa nomor halaman. */
+  /** Laporan: kop satu baris di tengah, garis, lalu foto (dan keterangannya bila f.ket diisi), tanpa nomor laporan dan tanpa nomor halaman. */
   laporan: function (judul, foto) {
     var s = this, kop = s.aman(Sesi.boot.set.KOP_PDF || Susun.KOP_BAWAAN).replace(/\s+/g, ' '); return this.siap().then(function () { return s.baru(); }).then(function (d) {
-      return foto.reduce(function (p, f) { return p.then(function (a) { return d.gambar(f.src).then(function (g) { a.push({ g: g, r: g.width / g.height, n: Susun.per(f.ukuran), gr: f.gr }); return a; }, function () { return a; }); }); }, Promise.resolve([])).then(function (a) {
-        Susun.halaman(a).forEach(function (hal, n) { if (n) d.halaman(); else { var z = Susun.ukuranKop(kop); d.tulis(kop, d.W / 2, d.H - Susun.M - z, z, { b: 1, c: 1 }); } hal.forEach(function (k) { d.hal.drawImage(a[k.i].g, { x: k.x, y: d.H - k.y - k.h, width: k.w, height: k.h }); }); });
+      return foto.reduce(function (p, f) { return p.then(function (a) { return d.gambar(f.src).then(function (g) { a.push({ g: g, r: g.width / g.height, n: Susun.per(f.ukuran), gr: f.gr, ket: f.ket }); return a; }, function () { return a; }); }); }, Promise.resolve([])).then(function (a) {
+        Susun.halaman(a).forEach(function (hal, n) { if (n) d.halaman(); else { var z = Susun.ukuranKop(kop); d.tulis(kop, d.W / 2, d.H - Susun.M - z, z, { b: 1, c: 1 }); d.kotak(Susun.M, d.H - Susun.GARIS.y - Susun.GARIS.t, d.W - Susun.M * 2, Susun.GARIS.t, '#000000'); }
+          hal.forEach(function (k) { d.hal.drawImage(a[k.i].g, { x: k.x, y: d.H - k.y - k.h, width: k.w, height: k.h }); (k.b || []).forEach(function (t, j) { d.tulis(t, k.x + k.w / 2, d.H - k.by - j * Susun.LD - 9.3, Susun.Z, { c: 1 }); }); }); });
         return d.selesai(judul); }); });
   },
   /** Rekap periode & SKP. foto = {id: dataUrl} sampul (opsional). */
