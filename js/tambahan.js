@@ -79,7 +79,7 @@ var MenuCepat = {
   el: null,
   /* [hak menu, nama, ikon, alamat]. Yang tidak boleh dibuka peran ini tidak ditampilkan. */
   UTAMA: [['beranda', 'Dashboard', 'dashboard', 'beranda'], ['input', 'Input Laporan', 'add_circle', 'input'], ['daftar', 'Daftar Laporan', 'folder_open', 'daftar'], ['pratinjau', 'Live Preview', 'pdf', 'pratinjau'], ['galeri', 'Galeri Foto', 'galeri', 'galeri'], ['arsip', 'Arsip PDF', 'clock', 'arsip?t=arsip'], ['arsip', 'Centang SKP', 'check_circle', 'arsip?t=cek'], ['cetak-skp', 'Cetak SKP', 'print', 'cetak-skp'], ['berkas', 'Arsip Dokumen', 'archive', 'berkas'], ['bersama', 'Dokumen Bersama', 'folder_open', 'bersama'], ['nomor', 'Nomor Penting', 'telepon', 'nomor'], ['anggota', 'Kelola Anggota', 'group', 'anggota'], ['statistik', 'Statistik', 'bar_chart', 'statistik'], ['peta', 'Peta Lokasi', 'map', 'peta'], ['log', 'Log Aktivitas', 'history', 'log'], ['akun', 'Akun Saya', 'person', 'akun']],
-  PENDEK: { banner: 'Banner', dokumen: 'Surat', studio: 'Studio', rekrutmen: 'Rekrutmen', crm: 'CRM', pesan: 'WhatsApp' },
+  PENDEK: { 'gen-skp': 'Generator SKP', banner: 'Banner', dokumen: 'Surat', studio: 'Studio', rekrutmen: 'Rekrutmen', crm: 'CRM', pesan: 'WhatsApp' },
   kini: function () { var k = Router.kini || {}; return k.id === 'arsip' ? 'arsip?t=' + (k.st.t || 'cek') : k.id; },
   ubin: function (m) { var n = lencanaMenu(m[0]), a = this.kini() === m[3]; return '<a role="link" tabindex="0" data-ke="' + m[3] + '"' + (a ? ' class="aktif" aria-current="page"' : '') + '><span>' + ik(m[2]) + '</span><b>' + esc(m[1]) + '</b>' + (n ? '<i class="lencana">' + n + '</i>' : '') + '</a>'; },
   buka: function (b) {
