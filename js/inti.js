@@ -3,7 +3,7 @@
    sesi, penyimpanan offline (IndexedDB), gambar, dan router instan.
    ========================================================================== */
 'use strict';
-var VERSI = '3.24.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
+var VERSI = '3.24.1', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
 /* ------------------------------------------------------------ utilitas */
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -28,8 +28,10 @@ function perangkat() { var u = navigator.userAgent; return (/Android/.test(u) ? 
 function muatSkrip(src) { muatSkrip.c = muatSkrip.c || {}; return muatSkrip.c[src] = muatSkrip.c[src] || new Promise(function (ok, gagal) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function () { delete muatSkrip.c[src]; gagal(new Error('Berkas pendukung gagal dimuat. Periksa koneksi.')); }; document.head.appendChild(s); }); }
 /* iPhone & iPad: situs web tidak boleh menulis ke File diam-diam. Berkas diserahkan ke menu iPhone, di sana ada "Simpan ke File". */
 var IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+/* Android yang memakai "Situs desktop" menyamar sebagai laptop Linux; prosesornya tetap ARM dan layarnya tetap sentuh. (v3.24.1) */
+var ANDROID = /Android/.test(navigator.userAgent) || (/Linux (arm|aarch)/i.test(navigator.platform) && navigator.maxTouchPoints > 0);
 /* Pemilih foto HP sudah menawarkan semua format; di laptop HEIC dan RAW perlu disebut namanya. */
-var TERIMA_FOTO = IOS || /Android/.test(navigator.userAgent) ? 'image/*' : 'image/*,.heic,.heif,.hif,.avif,.dng,.jfif';
+var TERIMA_FOTO = IOS || ANDROID ? 'image/*' : 'image/*,.heic,.heif,.hif,.avif,.dng,.jfif';
 function unduh(blob, nama) { return unduhBanyak([[blob, nama]]); }
 function unduhBanyak(a) { if (IOS) return simpanIos(a); if (a.length === 1) return unduhLangsung(a[0][0], a[0][1]); return a.reduce(function (p, x, i) { return p.then(function () { unduhLangsung(x[0], x[1]); return i < a.length - 1 ? jeda(450) : null; }); }, Promise.resolve()); }
 function simpanIos(a) {

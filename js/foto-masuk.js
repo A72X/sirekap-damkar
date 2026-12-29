@@ -2,6 +2,7 @@
    foto-masuk.js — foto yang masuk ke Input Laporan. (v3.16)
    Sidik    : ciri gambar untuk mengenali foto yang sudah dipakai di laporan lain.
    Titipan  : foto yang dikirim lewat menu Bagikan HP Android (Galeri, WhatsApp).
+   PilihFoto: menandai banyak foto di HP Android yang galerinya hanya memberi satu. (v3.24.1)
    ========================================================================== */
 
 /* Ciri gambar: bagian tengah foto dikecilkan, lalu dicatat pola terang-gelapnya (256 bit) dan kecerahan 8 x 8 kotak.
@@ -66,4 +67,44 @@ var Titipan = {
   },
   /** Petunjuk hanya di HP Android yang aplikasinya sudah dipasang di layar utama; di luar itu menu Bagikan belum menampilkan SIREKAP. */
   petunjuk: function () { return /Android/.test(navigator.userAgent) && matchMedia('(display-mode: standalone)').matches ? '<p class="ket ttp">' + ik('share') + '<span>Bisa juga dari Galeri atau WhatsApp: pilih fotonya, tekan <b>Bagikan</b>, lalu pilih <b>SIREKAP</b>.</span></p>' : ''; }
+};
+
+/* Tombol tambah foto sudah meminta banyak foto, tetapi yang membuka fotonya adalah aplikasi galeri di HP, dan sebagian galeri hanya
+   mengembalikan satu. Jalan kedua ini membuka layar File bawaan Android, bukan galeri, yang bisa menandai banyak dengan tekan lama. */
+var PilihFoto = {
+  JENIS: [{ description: 'Foto', accept: { 'image/jpeg': ['.jpg', '.jpeg'], 'image/png': ['.png'], 'image/webp': ['.webp'], 'image/heic': ['.heic'], 'image/heif': ['.heif'] } }], jalan: false,
+  /** Browser di dalam Facebook, Instagram, Telegram, dan sejenisnya: pemilih fotonya paling terbatas. */
+  dalam: function () { return /; wv\)|FBAN|FBAV|Instagram|Line\/|TikTok|musical_ly/i.test(navigator.userAgent); },
+  tombol: function () { return ANDROID ? '<button type="button" class="btn penuh kmr-t pf-t" data-a="banyak">' + ik('susun') + '<span>Pilih banyak foto<small>Bila galeri HP hanya bisa menandai satu</small></span></button>' : ''; },
+  /** Setelah satu foto saja yang masuk lewat tombol biasa: tunjukkan jalan keduanya tanpa menghalangi layar. */
+  saran: function (c) { var b = $('.pf-t', c.el); if (!b || b.classList.contains('sorot')) return; b.classList.add('sorot'); $('small', b).textContent = 'Baru 1 foto yang masuk? Tekan di sini untuk menandai banyak'; },
+  /** Promise [File]. Kosong bila dibatalkan. Browser lama dan bingkai tertutup (demo) memakai pemilih berkas biasa. */
+  buka: function () {
+    var s = this; if (!window.showOpenFilePicker) return s.biasa(); var p; try { p = window.showOpenFilePicker({ multiple: true, types: s.JENIS }); } catch (e) { return s.biasa(); }
+    return p.then(function (a) { return Promise.all(a.map(function (h) { return h.getFile().catch(function () { return null; }); })).then(function (f) { var b = f.filter(Boolean); if (b.length < f.length) roti(f.length - b.length + ' foto tidak bisa dibaca dari HP.', 'err'); return b; }); }, function (e) { return e && e.name === 'AbortError' ? [] : s.biasa(); });
+  },
+  /** Jenis kedua di accept bukan gambar: dengan begitu Chrome menawarkan aplikasi File, bukan hanya galeri. */
+  biasa: function () { return new Promise(function (ok) { var i = document.createElement('input'), usai = function (a) { i.remove(); ok(a); }; i.type = 'file'; i.accept = 'image/*,android/allowCamera'; i.multiple = true; i.className = 'sr pf-i'; document.body.appendChild(i); i.addEventListener('change', function () { usai(Array.prototype.slice.call(i.files)); }); i.addEventListener('cancel', function () { usai([]); }); i.click(); }); },
+  sisa: function (c) { return MAKS_FOTO - c.foto.length - (c.proses || 0); },
+  /** Pertama kali: petunjuk dulu. Setelah pernah berhasil menandai banyak di HP ini, layar File langsung terbuka. */
+  mulai: function (c) { if (this.sisa(c) < 1) return roti('Maksimal ' + MAKS_FOTO + ' foto per laporan.', 'err'); if (bacaL('pilih_banyak', 0)) this.ambil(c, null); else this.lembar(c, 0); },
+  ambil: function (c, l) {
+    var s = this; if (s.jalan) return; s.jalan = true;
+    return s.buka().then(function (f) {
+      s.jalan = false; if (!f.length || c.basi()) return; if (f.length > 1) { simpanL('pilih_banyak', 1); if (l) l.tutup(); return Halaman.input.terima(c, f).then(function (a) { if (a.length && !c.basi()) roti(a.length + ' foto masuk. Jumlahnya sekarang ' + c.foto.length + '.', 'ok'); }); }
+      var t = Halaman.input.terima(c, f); if (l && l.el.isConnected) s.isi(c, l, 1); else l = s.lembar(c, 1); return t.then(function (a) { if (l.el.isConnected) s.isi(c, l, a.length); });
+    }).catch(function (e) { s.jalan = false; roti(e.message || 'Foto tidak bisa dibuka.', 'err'); });
+  },
+  lembar: function (c, n) {
+    var s = this; return lembar({ judul: 'Pilih Banyak Foto', fokus: false, isi: '<div class="pf"></div>', tombol: [{ t: 'Selesai' }, { t: 'Buka foto HP', i: 'add_photo', k: 'utama-b', fn: function (l) { s.ambil(c, l); return false; } }], siap: function (l) { s.isi(c, l, n); },
+      klik: function (e) { if (e.target.closest('[data-pf=salin]')) salin(location.href.split('#')[0]).then(function (y) { roti(y ? 'Tautan disalin. Tempel di Chrome.' : 'Tautannya belum bisa disalin.', y ? 'ok' : 'err'); }); } });
+  },
+  isi: function (c, l, n) {
+    var j = c.foto.length, sisa = this.sisa(c), b = $('footer .utama-b', l.el);
+    $('.pf', l.badan).innerHTML = (n || j ? '<div class="pf-j" role="status"><b>' + (j + (c.proses || 0)) + ' foto</b><span>' + (sisa > 0 ? 'sudah masuk, masih muat ' + sisa + ' lagi' : 'sudah masuk, laporannya penuh') + '</span></div><div class="pf-f">' + c.foto.slice(-8).map(function (f) { return '<img alt="" src="' + f.kecil + '">'; }).join('') + (c.proses ? '<i class="rangka"></i>' : '') + '</div>' : '')
+      + (this.dalam() ? '<div class="catatan a" style="margin-bottom:14px">' + ik('info') + '<div class="isi-penuh"><b>Buka lewat Chrome</b><p>SIREKAP sedang dibuka dari dalam aplikasi lain. Di sini HP sering hanya memberi satu foto.</p><button type="button" class="btn kecil" data-pf="salin" style="margin-top:8px">' + ik('copy') + 'Salin tautan</button></div></div>' : '')
+      + '<ol class="langkah"><li>Tekan <b>' + (j || n ? 'Tambah foto lagi' : 'Buka foto HP') + '</b>. Bila HP menanyakan aplikasi, pilih <b>File</b>, bukan Galeri.</li><li><b>Tekan lama</b> foto pertama sampai muncul tanda centang.</li><li>Ketuk foto lainnya, lalu tekan <b>Pilih</b> atau <b>Buka</b> di bagian atas.</li></ol>'
+      + '<p class="ket pf-k">Tetap hanya bisa satu? Tekan <b>Tambah foto lagi</b> berulang kali. Foto yang sudah masuk tidak hilang.</p>' + (Titipan.gudang() ? '<p class="ket pf-k">Cara lain: tandai fotonya di aplikasi Galeri, tekan <b>Bagikan</b>, lalu pilih <b>SIREKAP</b>. Cara ini memerlukan SIREKAP terpasang di layar utama HP.</p>' : '');
+    b.disabled = sisa < 1; b.lastChild.textContent = j || n ? 'Tambah foto lagi' : 'Buka foto HP';
+  }
 };
