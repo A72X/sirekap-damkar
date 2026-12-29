@@ -3,16 +3,23 @@
    Yang tampil di layar sama dengan PDF-nya: letak gambar dihitung satu kali
    (lembaran) dan dipakai keduanya. Foto asli selalu disimpan, jadi sudut dan
    warnanya bisa diubah lagi tanpa menurunkan mutu. Selama belum disimpan,
-   susunannya tersimpan sebagai draf di perangkat ini.
+   susunannya tersimpan sebagai draf di perangkat ini. (v3.23) Mutu bawaannya
+   Paling tajam: resolusi penuh, gambarnya masuk ke PDF tanpa dikompres.
    ========================================================================== */
 'use strict';
 var ScanSusun = {
-  MAKS: 100, LIHAT: 1000, KERTAS: { A4: [595.28, 841.89, 'A4'], F4: [609.45, 935.43, 'F4 (Folio)'], LETTER: [612, 792, 'Letter'], PAS: [0, 0, 'Pas gambar'] },
-  MUTU: { kecil: [1240, .62, 'Kecil', 'untuk WhatsApp'], sedang: [1860, .76, 'Sedang', 'untuk arsip'], tajam: [2700, .86, 'Tajam', 'untuk dicetak'] },
+  MAKS: 100, FOTO: 4096, KERTAS: { A4: [595.28, 841.89, 'A4'], F4: [609.45, 935.43, 'F4 (Folio)'], LETTER: [612, 792, 'Letter'], PAS: [0, 0, 'Pas gambar'] },
+  /** Batas ukuran PDF (byte): yang disimpan di folder paling besar 20 MB, yang diunduh boleh lebih besar. */
+  BATAS: { folder: 19.2e6, unduh: 60e6, foto: 9e6 },
+  /** Mutu yang dicoba berurutan bila PDF-nya melewati batas: [sisi terpanjang, mutu JPEG, perkiraan ukuran dibanding mutu penuh]. */
+  TURUN: [[1, .97, .56], [1, .94, .46], [1, .9, .39], [1, .82, .29], [2700, .84, .2], [2300, .8, .135], [1860, .76, .086], [1560, .7, .056], [1240, .62, .033], [1000, .52, .02]],
+  /** Lebar pratinjau mengikuti ketajaman layar, supaya di layar pun hurufnya tajam. */
+  lihat: function () { var n = this.S ? this.S.hal.length : 1; return n > 30 ? 1000 : Math.max(1000, Math.min(n > 12 ? 1400 : 1900, Math.round(Math.min(window.innerWidth, 640) * 1.4 * Math.min(3, window.devicePixelRatio || 1)))); },
+  MUTU: { kecil: [1240, .62, 'Kecil', 'untuk WhatsApp'], sedang: [1860, .76, 'Sedang', 'untuk arsip'], tajam: [2700, .86, 'Tajam', 'untuk dicetak'], asli: [4400, 1, 'Paling tajam', 'resolusi penuh tanpa kompres, berkasnya lebih besar'] },
   S: null, el: null, pilih: '', url: {}, antre: Promise.resolve(), pdfs: {},
 
   /* ---------------------------------------------------------- mulai, draf */
-  baru: function (o) { var d = new Date(); return { nama: 'Scan ' + tgl(hariIni()).replace(/ \d{4}$/, '') + ' ' + ('0' + d.getHours()).slice(-2) + '.' + ('0' + d.getMinutes()).slice(-2), folder: o.folder, kertas: bacaL('scn_kertas', 'A4'), mutu: bacaL('scn_mutu', 'sedang'), nomor: 0, muat: 1, f: 'cerah', hal: [] }; },
+  baru: function (o) { var d = new Date(); return { nama: 'Scan ' + tgl(hariIni()).replace(/ \d{4}$/, '') + ' ' + ('0' + d.getHours()).slice(-2) + '.' + ('0' + d.getMinutes()).slice(-2), folder: o.folder, kertas: bacaL('scn_kertas', 'A4'), mutu: bacaL('scn_mt', 'asli'), v: 323, nomor: 0, muat: 1, f: 'cerah', hal: [] }; },
   /** o: {kamera, foto:[File], folder}. Bila masih ada draf, ditanyakan dulu. */
   mulai: function (o) {
     var s = this; return Kotak.ambil('gambar', 'scn_draf_' + Sesi.id).catch(function () { }).then(function (d) {
@@ -24,7 +31,7 @@ var ScanSusun = {
   lanjut: function (o) {
     var s = this; return Kotak.ambil('gambar', s.kunci()).then(function (d) {
       if (!d) return roti('Scan ini sudah tidak ada.', 'err'); return Promise.all(d.hal.map(function (h) { return h.j === 'foto' ? Kotak.ambil('gambar', 'scn_b_' + h.id).then(function (b) { h.b = b; }) : null; }).concat(Object.keys(d.pdf || {}).map(function (k) { return Kotak.ambil('gambar', 'scn_b_' + k).then(function (b) { s.pdfs[k] = { buf: b }; }); }))).then(function () {
-        d.hal = d.hal.filter(function (h) { return h.j === 'foto' ? h.b : s.pdfs[h.p] && s.pdfs[h.p].buf; }); delete d.pdf; s.buka(d, o || {});
+        d.hal = d.hal.filter(function (h) { return h.j === 'foto' ? h.b : s.pdfs[h.p] && s.pdfs[h.p].buf; }); delete d.pdf; if (!d.v) { d.v = 323; d.mutu = bacaL('scn_mt', 'asli'); } s.buka(d, o || {});
       });
     });
   },
@@ -38,19 +45,31 @@ var ScanSusun = {
 
   buka: function (S, o) {
     var s = this; s.S = S; s.pilih = ''; s.url = {}; s.el = ScanLayar.buka({ judul: S.nama, kelas: 'ss', isi: '<div class="ss-g"></div>', kaki: '<nav><button type="button" data-w="tambah">' + ik('add') + '<span>Tambah</span></button><button type="button" data-w="atur">' + ik('tune') + '<span>Atur</span></button><button type="button" data-w="unduh">' + ik('download') + '<span>Unduh</span></button></nav><button type="button" class="btn utama-b" data-w="simpan">' + ik('save') + 'Simpan</button>',
-      klik: function (a, b) { s.tekan(a, b); }, tutup: function () { Object.keys(s.url).forEach(function (k) { URL.revokeObjectURL(s.url[k]); }); s.simpanDraf(); setTimeout(function () { if (!ScanLayar.el) { s.S = null; s.pdfs = {}; s.kini = null; } if (Router.kini && Router.kini.id === 'scan' && !ScanLayar.el) Halaman.scan.siap(Router.kini); }, 700); } }).el;
+      klik: function (a, b) { s.tekan(a, b); }, tutup: function () { Object.keys(s.url).forEach(function (k) { URL.revokeObjectURL(s.url[k]); }); s.simpanDraf(); setTimeout(function () { if (!ScanLayar.el) { s.S = null; s.pdfs = {}; s.lepasSumber(); } if (Router.kini && Router.kini.id === 'scan' && !ScanLayar.el) Halaman.scan.siap(Router.kini); }, 700); } }).el;
     s.gambar(); S.hal.forEach(function (h) { s.olah(h); }); if (o.foto && o.foto.length) s.tambah(o.foto); if (o.kamera) s.kamera();
   },
 
   /* ---------------------------------------------------------- menambah halaman */
-  kamera: function () { var s = this, sisa = s.MAKS - s.S.hal.length; if (sisa < 1) return s.penuh(); ScanKamera.buka({ maks: sisa, tambah: function (bl, q) { s.foto(bl, q); }, selesai: function () { if (s.S && !s.S.hal.length && s.el.isConnected) ScanLayar.tutup(); } }); },
+  kamera: function () { var s = this, sisa = s.MAKS - s.S.hal.length; if (sisa < 1) return s.penuh(); ScanKamera.buka({ maks: sisa, saring: function () { return s.S ? s.S.f : 'cerah'; }, folder: { nama: function () { return Scan.folder(s.tujuan()); }, pilih: function (ok) { s.pilihFolder(ok); } }, tambah: function (bl, q) { s.foto(bl, q); }, selesai: function () { if (s.S && !s.S.hal.length && s.el.isConnected) ScanLayar.tutup(); } }); },
+  /** Folder tempat hasilnya nanti disimpan: yang dipilih, yang sedang dibuka, atau yang terakhir dipakai. */
+  tujuan: function () { var f = this.S ? this.S.folder : null; if (f == null) f = bacaL('scn_folder', ''); return f && Scan.data().folder.some(function (x) { return x.id === f; }) ? f : ''; },
+  pilihFolder: function (ok) {
+    var s = this, S = s.S, kini = s.tujuan(), pakai = function (id) { S.folder = id; s.simpanDraf(); if (ok) ok(); };
+    lembar({ judul: 'Simpan ke folder', fokus: false, isi: [{ id: '', nama: 'Umum' }].concat(Scan.data().folder, [{ id: '+', nama: 'Buat folder baru' }]).map(function (f) { return '<button type="button" class="baris-k sc-pl" data-id="' + esc(f.id) + '" aria-pressed="' + (f.id === kini) + '"><span class="ik-b' + (f.id === '+' ? '' : ' a') + '">' + ik(f.id === '+' ? 'folder_baru' : 'folder') + '</span><span class="isi-penuh"><b>' + esc(f.nama) + '</b></span>' + (f.id === kini ? ik('check') : '') + '</button>'; }).join(''), klik: function (e, l) {
+      var b = e.target.closest('.sc-pl'); if (!b) return; l.tutup(); if (b.dataset.id !== '+') return pakai(b.dataset.id);
+      lembar({ judul: 'Folder Baru', isi: medan({ n: 'nama', l: 'Nama folder', wajib: 1, ph: 'Contoh: Surat Tugas', attr: 'maxlength="60" autocomplete="off" autocapitalize="words"' }), tombol: [{ t: 'Batal' }, { t: 'Buat', k: 'utama-b', i: 'check', fn: function (x) { return ScanHal.folderBaru($('input', x.badan).value.trim()).then(function (id) { roti('Folder dibuat.', 'ok'); pakai(id); }, function (er) { if (er.fields && er.fields.baru) er.fields = { nama: er.fields.baru }; throw er; }); } }] });
+    } });
+  },
   penuh: function () { roti('Sudah ' + this.MAKS + ' halaman. Simpan dulu, lalu mulai scan yang baru.', 'err'); },
   tambah: function (files) { var s = this, a = Array.prototype.slice.call(files); a.forEach(function (f) { if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) s.pdf(f); else s.foto(f); }); },
   foto: function (f, q) {
     var s = this, S = s.S; if (S.hal.length >= s.MAKS) return s.penuh(); var h = { id: uid('h'), j: 'foto', q: q || null, r: 0, f: S.f, t: 0, l: 3 / 4 }; S.hal.push(h); s.gambar(); s.keBawah();
     s.antre = s.antre.then(function () {
       if (s.S !== S || S.hal.indexOf(h) < 0) return null; return Gambar.bitmap(f).then(function (b) {
-        var c = ScanOlah.kecilkan(b, 3000); if (b.close) b.close(); if (!h.q) { try { var k = ScanOlah.cari(c, true); h.q = k ? k.q : ScanOlah.PENUH(); h.oto = k ? 1 : 0; } catch (e) { h.q = ScanOlah.PENUH(); } } return new Promise(function (ok) { c.toBlob(function (bl) { c.width = c.height = 0; ok(bl); }, 'image/jpeg', .9); });
+        if (!h.q) { try { var k = ScanOlah.cari(b, true); h.q = k ? k.q : ScanOlah.PENUH(); h.oto = k ? 1 : 0; } catch (e) { h.q = ScanOlah.PENUH(); } }
+        /* Foto biasa disimpan apa adanya, tidak ditulis ulang. Hanya yang sangat besar atau berjenis lain (HEIC) yang diubah dulu. */
+        if (/^image\/(jpeg|png|webp)$/.test(f.type) && Math.max(ScanOlah.lebar(b), ScanOlah.tinggi(b)) <= s.FOTO) { if (b.close) b.close(); return f instanceof File ? new Response(f).arrayBuffer().then(function (u) { return new Blob([u], { type: f.type }); }) : f; }
+        var c = ScanOlah.kecilkan(b, s.FOTO); if (b.close) b.close(); return s.blob(c, 'image/jpeg', .98);
       }).then(function (bl) { if (!bl) throw new Error('kosong'); h.b = bl; s.titip(h.id, bl).then(s.simpanDraf); return s.olah(h, true); }).catch(function () { S.hal.splice(S.hal.indexOf(h), 1); if (s.S === S) { s.gambar(); roti('Satu foto tidak bisa dibuka, jadi dilewati.', 'err'); } });
     });
   },
@@ -66,16 +85,18 @@ var ScanSusun = {
 
   /* ---------------------------------------------------------- mengolah satu halaman */
   /** Foto asli yang sedang dipakai disimpan di memori, jadi mengganti warna atau sudutnya terasa seketika. */
-  sumber: function (h) { var s = this; if (s.kini && s.kini.id === h.id) return s.kini.p; var p = Gambar.bitmap(h.b).then(function (b) { return b; }); s.kini = { id: h.id, p: p }; return p; },
+  sumber: function (h) { var s = this; if (s.kini && s.kini.id === h.id) return s.kini.p; s.lepasSumber(); var p = Gambar.bitmap(h.b); s.kini = { id: h.id, p: p }; return p; },
+  /** Foto 12 MP memakai sekitar 50 MB memori, jadi dilepas begitu tidak dipakai lagi. */
+  lepasSumber: function () { var k = this.kini; this.kini = null; if (k) k.p.then(function (b) { setTimeout(function () { if (b.close) b.close(); }, 3000); }, function () { }); },
   kanvas: function (h, maks) {
-    var s = this; if (h.j === 'foto') return s.sumber(h).then(function (b) { return ScanOlah.jadikan(b, h, maks); });
-    return s.halPdf(h).then(function (g) { var v = g.getViewport({ scale: 1, rotation: g.rotate + h.r * 90 }), z = maks / Math.max(v.width, v.height), vp = g.getViewport({ scale: z, rotation: g.rotate + h.r * 90 }), c = ScanOlah.kanvas(vp.width, vp.height); return g.render({ canvasContext: c.getContext('2d', { alpha: false }), viewport: vp }).promise.then(function () { return c; }); });
+    var s = this; if (h.j === 'foto') return (s.kini && s.kini.id === h.id) || h.id === s.pilih ? s.sumber(h).then(function (b) { return ScanOlah.jadikan(b, h, maks); }) : Gambar.bitmap(h.b).then(function (b) { var c = ScanOlah.jadikan(b, h, maks); if (b.close) b.close(); return c; });
+    return s.halPdf(h).then(function (g) { var v = g.getViewport({ scale: 1, rotation: g.rotate + h.r * 90 }), z = Math.min(maks, 3300) / Math.max(v.width, v.height), vp = g.getViewport({ scale: z, rotation: g.rotate + h.r * 90 }), c = ScanOlah.kanvas(vp.width, vp.height); return g.render({ canvasContext: c.getContext('2d', { alpha: false }), viewport: vp }).promise.then(function () { return c; }); });
   },
   halPdf: function (h) { var s = this, p = s.pdfs[h.p]; p.buka = p.buka || (p.dok ? Promise.resolve(p.dok) : s.pdfjs().then(function () { return Penampil.dokPdf(new Uint8Array(p.buf)); })); return p.buka.then(function (d) { return d.getPage(h.n); }); },
-  blob: function (c, jenis, mutu) { return new Promise(function (ok, no) { c.toBlob(function (b) { c.width = c.height = 0; if (b) ok(b); else no(new Error('Gambar gagal dibuat. Tutup aplikasi lain, lalu coba lagi.')); }, jenis || 'image/jpeg', mutu || .82); }); },
+  blob: function (c, jenis, mutu, simpan) { return new Promise(function (ok, no) { c.toBlob(function (b) { if (!simpan) c.width = c.height = 0; if (b) ok(b); else no(new Error('Gambar gagal dibuat. Tutup aplikasi lain, lalu coba lagi.')); }, jenis || 'image/jpeg', mutu || .82); }); },
   /** Membuat ulang gambar pratinjau satu halaman. Permintaan yang sudah disusul dibatalkan. */
   olah: function (h, langsung) {
-    var s = this, S = s.S, no = h._no = (h._no || 0) + 1, kerja = function () { if (s.S !== S || h._no !== no || S.hal.indexOf(h) < 0 || (h.j === 'foto' && !h.b)) return null; return s.kanvas(h, s.LIHAT).then(function (c) { h.l = c.width / c.height; return s.blob(c); }).then(function (b) { if (h._no !== no || s.S !== S) return; if (s.url[h.id]) URL.revokeObjectURL(s.url[h.id]); s.url[h.id] = URL.createObjectURL(b); s.gambar(); }, function () { h.rusak = 1; s.gambar(); }); };
+    var s = this, S = s.S, no = h._no = (h._no || 0) + 1, kerja = function () { if (s.S !== S || h._no !== no || S.hal.indexOf(h) < 0 || (h.j === 'foto' && !h.b)) return null; return s.kanvas(h, s.lihat()).then(function (c) { h.l = c.width / c.height; return s.blob(c, 'image/jpeg', .9); }).then(function (b) { if (h._no !== no || s.S !== S) return; if (s.url[h.id]) URL.revokeObjectURL(s.url[h.id]); s.url[h.id] = URL.createObjectURL(b); s.gambar(); }, function () { h.rusak = 1; s.gambar(); }); };
     Object.defineProperty(h, '_no', { enumerable: false, writable: true, value: no }); return langsung ? kerja() : s.antre = s.antre.then(kerja);
   },
 
@@ -91,7 +112,7 @@ var ScanSusun = {
     var s = this, S = s.S; if (!S || !s.el || !s.el.isConnected) return; s.judul(); $$('footer button', s.el).forEach(function (b) { if (b.dataset.w !== 'tambah') b.disabled = !S.hal.length; });
     var g = $('.ss-g', s.el), L = s.lembaran(S), no = 0, P = function (v) { return (v * 100).toFixed(3) + '%'; }; if (!L.length) { g.innerHTML = '<div class="kosong ss-k0">' + ik('scan') + '<b>Belum ada halaman</b>Tambahkan dari kamera, galeri foto, atau PDF.<div class="baris"><button type="button" class="btn utama-b" data-w="t-kamera">' + ik('scan') + 'Kamera</button><button type="button" class="btn garis" data-w="t-galeri">' + ik('galeri') + 'Galeri</button><button type="button" class="btn garis" data-w="t-pdf">' + ik('pdf') + 'PDF</button></div></div>'; return; }
     g.innerHTML = L.map(function (k, i) {
-      var ada = k.isi.some(function (x) { return x.hal.id === s.pilih; }); return '<section class="ss-l' + (ada ? ' aktif' : '') + '" data-l="' + i + '">' + (ada ? s.alat(k.isi.filter(function (x) { return x.hal.id === s.pilih; })[0].hal) : '') + '<div class="ss-k" style="aspect-ratio:' + k.w.toFixed(2) + '/' + k.h.toFixed(2) + '">' + k.isi.map(function (x) { var h = x.hal, u = s.url[h.id]; no++; return '<button type="button" class="ss-b' + (h.id === s.pilih ? ' pl' : '') + '" data-w="pilih" data-id="' + h.id + '" aria-pressed="' + (h.id === s.pilih) + '" aria-label="Halaman ' + no + '" style="left:' + P(x.x / k.w) + ';top:' + P(x.y / k.h) + ';width:' + P(x.w / k.w) + ';height:' + P(x.h / k.h) + '">' + (u ? '<img alt="" draggable="false" src="' + u + '">' : h.rusak ? '<span class="ss-t">Tidak bisa ditampilkan</span>' : '<span class="ss-t putar"></span>') + '</button>'; }).join('') + (S.nomor ? '<i class="ss-no">' + (i + 1) + '</i>' : '') + '</div><p class="ss-c">' + (S.muat === 2 ? 'Lembar ' : 'Halaman ') + (i + 1) + '</p></section>';
+      var ada = k.isi.some(function (x) { return x.hal.id === s.pilih; }); return '<section class="ss-l' + (ada ? ' aktif' : '') + '" data-l="' + i + '">' + (ada ? s.alat(k.isi.filter(function (x) { return x.hal.id === s.pilih; })[0].hal) : '') + '<div class="ss-k" style="aspect-ratio:' + k.w.toFixed(2) + '/' + k.h.toFixed(2) + '">' + k.isi.map(function (x) { var h = x.hal, u = s.url[h.id]; no++; return '<button type="button" class="ss-b' + (h.id === s.pilih ? ' pl' : '') + '" data-w="pilih" data-id="' + h.id + '" aria-pressed="' + (h.id === s.pilih) + '" aria-label="Halaman ' + no + '" style="left:' + P(x.x / k.w) + ';top:' + P(x.y / k.h) + ';width:' + P(x.w / k.w) + ';height:' + P(x.h / k.h) + '">' + (u ? '<img alt="" draggable="false" src="' + u + '">' : h.rusak ? '<span class="ss-t">Tidak bisa ditampilkan</span>' : '<span class="ss-t putar"></span>') + '</button>'; }).join('') + (S.nomor ? '<i class="ss-no">' + (i + 1) + '</i>' : '') + '</div><p class="ss-c">' + (S.muat === 2 ? 'Lembar ' : 'Halaman ') + (i + 1) + '<button type="button" class="ss-z" data-w="besar" data-l="' + i + '">' + ik('search') + 'Perbesar</button></p></section>';
     }).join('');
   },
   /** Tombol pengaturan selalu di ATAS halaman yang dipilih. */
@@ -106,10 +127,11 @@ var ScanSusun = {
     else if (a === 'putar') { h.r = (h.r + 1) % 4; h.l = 1 / h.l; s.olah(h, true); s.simpanDraf(); } else if (a === 'naik') tukar(i - 1); else if (a === 'turun') tukar(i + 1);
     else if (a === 'buang') { S.hal.splice(i, 1); s.pilih = ''; s.berubah(); roti('Halaman ' + (i + 1) + ' dihapus.', '', { label: 'Urungkan', fn: function () { if (s.S !== S) return; S.hal.splice(i, 0, h); s.berubah(); } }); }
     else if (a === 'sudut') s.sumber(h).then(function (bm) { ScanSudut.buka(bm, h, function (q, r) { h.q = q; h.r = r; s.olah(h, true); s.simpanDraf(); }); });
+    else if (a === 'besar') { var K = s.lembaran(S)[b.dataset.l].isi, x = K.filter(function (x) { return x.hal === h; })[0] || K[0]; ScanBesar.buka('Halaman ' + (S.hal.indexOf(x.hal) + 1), function () { return s.kanvas(x.hal, s.MUTU[S.mutu][0]); }); }
     else if (a === 'warna') s.warna(h); else if (a === 'gambar') s.jadiFoto(h); else if (a === 'nama') s.nama(); else if (a === 'atur') s.atur(); else if (a === 'tambah') s.menuTambah(); else if (a === 'lain') s.lain();
     else if (a === 't-kamera') s.kamera(); else if (a === 't-galeri') ScanAmbil.perangkat(TERIMA_FOTO, true).then(function (f) { s.tambah(f); }); else if (a === 't-pdf') ScanAmbil.perangkat(ScanAmbil.PDF, true).then(function (f) { s.tambah(f); });
-    else if (a === 'unduh') s.jadi(function (bl) { PdfSiap.buka({ nama: S.nama, bl: bl, kecil: S.mutu === 'kecil', ket: S.hal.length + ' halaman', buat: function (kecil) { return s.susunPdf(S, kecil ? 'kecil' : S.mutu === 'kecil' ? 'tajam' : S.mutu); } }); });
-    else if (a === 'simpan') s.jadi(function (bl) { ScanSimpan.buka([{ blob: bl, nama: S.nama, ext: 'pdf', halaman: s.lembaran(S).length }], { asal: 'scan', folder: S.folder, selesai: function () { s.buangDraf(); S.hal = []; s.S = null; ScanLayar.tutup(); } }); });
+    else if (a === 'unduh') s.jadi(function (bl) { PdfSiap.buka({ nama: S.nama, bl: bl, kecil: S.mutu === 'kecil', ket: S.hal.length + ' halaman', buat: function (kecil) { return s.susunPdf(S, kecil ? 'kecil' : S.mutu === 'kecil' ? 'tajam' : S.mutu); } }); }, 'unduh');
+    else if (a === 'simpan') s.jadi(function (bl) { ScanSimpan.buka([{ blob: bl, nama: S.nama, ext: 'pdf', halaman: s.lembaran(S).length }], { asal: 'scan', folder: S.folder, selesai: function () { s.buangDraf(); S.hal = []; s.S = null; ScanLayar.tutup(); } }); }, 'folder');
   },
   menuTambah: function () { var s = this; lembar({ judul: 'Tambah halaman', fokus: false, isi: [['t-kamera', 'scan', 'Kamera', 'Potret halaman berikutnya'], ['t-galeri', 'galeri', 'Galeri foto', 'Pilih beberapa foto sekaligus'], ['t-pdf', 'pdf', 'PDF', 'Semua halamannya ditambahkan']].map(function (x) { return '<button type="button" class="baris-k sc-pl" data-id="' + x[0] + '"><span class="ik-b">' + ik(x[1]) + '</span><span class="isi-penuh"><b>' + x[2] + '</b><span class="ket">' + x[3] + '</span></span></button>'; }).join(''), klik: function (e, l) { var b = e.target.closest('.sc-pl'); if (b) { l.tutup(); s.tekan(b.dataset.id); } } }); },
   nama: function () { var s = this; lembar({ judul: 'Nama dokumen', isi: medan({ n: 'nama', l: 'Nama', wajib: 1, v: s.S.nama, attr: 'maxlength="110" autocomplete="off" autocapitalize="sentences"' }), siap: function (l) { $('input', l.badan).select(); }, tombol: [{ t: 'Batal' }, { t: 'Pakai', i: 'check', k: 'utama-b', fn: function (l) { var v = $('input', l.badan).value.trim(); if (v) { s.S.nama = v; s.judul(); s.simpanDraf(); } } }] }); },
@@ -122,30 +144,57 @@ var ScanSusun = {
     s.sumber(h).then(function (b) { if (!l.el.isConnected) return; kecil = ScanOlah.putar(ScanOlah.luruskan(b, h.q, 300), h.r); gambar(); });
   },
   /** Halaman PDF dijadikan gambar supaya sudut dan warnanya bisa diubah. */
-  jadiFoto: function (h) { var s = this, S = s.S; tanya('Jadikan gambar?', 'Halaman ini berasal dari PDF. Setelah dijadikan gambar, sudut dan warnanya bisa diubah, tetapi tulisannya tidak bisa disalin lagi.', 'Jadikan gambar').then(function (y) { if (!y) return; s.kanvas(h, 2700).then(function (c) { return s.blob(c, 'image/jpeg', .9); }).then(function (b) { var n = { id: uid('h'), j: 'foto', b: b, q: ScanOlah.PENUH(), r: 0, f: 'asli', t: 0, l: h.l }; S.hal[S.hal.indexOf(h)] = n; s.pilih = n.id; s.titip(n.id, b).then(s.simpanDraf); return s.olah(n, true); }).catch(function (e) { roti(e.message, 'err'); }); }); },
+  jadiFoto: function (h) { var s = this, S = s.S; tanya('Jadikan gambar?', 'Halaman ini berasal dari PDF. Setelah dijadikan gambar, sudut dan warnanya bisa diubah, tetapi tulisannya tidak bisa disalin lagi.', 'Jadikan gambar').then(function (y) { if (!y) return; s.kanvas(h, 3300).then(function (c) { return s.blob(c, 'image/jpeg', .98); }).then(function (b) { var n = { id: uid('h'), j: 'foto', b: b, q: ScanOlah.PENUH(), r: 0, f: 'asli', t: 0, l: h.l }; S.hal[S.hal.indexOf(h)] = n; s.pilih = n.id; s.titip(n.id, b).then(s.simpanDraf); return s.olah(n, true); }).catch(function (e) { roti(e.message, 'err'); }); }); },
   atur: function () {
     var s = this, S = s.S, B = function (n, v, op) { return '<div class="ss-o" role="group" aria-label="' + n + '" data-n="' + v + '">' + op.map(function (x) { return '<button type="button" class="keping" data-v="' + x[0] + '" aria-pressed="' + (String(S[v]) === String(x[0])) + '">' + x[1] + '</button>'; }).join('') + '</div>'; }, tanda = function (l) { $$('.ss-o', l.badan).forEach(function (g) { $$('.keping', g).forEach(function (b) { var y = String(S[g.dataset.n]) === b.dataset.v; b.classList.toggle('aktif', y); b.setAttribute('aria-pressed', y); }); }); $('[data-km]', l.badan).textContent = s.MUTU[S.mutu][2] + ', ' + s.MUTU[S.mutu][3] + '.'; };
     lembar({ judul: 'Atur PDF', fokus: false, isi: '<h3 class="ss-h">Ukuran kertas</h3>' + B('Ukuran kertas', 'kertas', Object.keys(s.KERTAS).map(function (k) { return [k, s.KERTAS[k][2]]; })) + '<h3 class="ss-h">Susunan</h3>' + B('Susunan', 'muat', [[1, 'Satu per lembar'], [2, 'Dua per lembar']]) + '<p class="ket">Dua per lembar cocok untuk KTP atau kartu, depan dan belakang.</p><h3 class="ss-h">Nomor halaman</h3>' + B('Nomor halaman', 'nomor', [[0, 'Tanpa nomor'], [1, 'Pakai nomor']]) + '<h3 class="ss-h">Mutu gambar</h3>' + B('Mutu gambar', 'mutu', Object.keys(s.MUTU).map(function (k) { return [k, s.MUTU[k][2]]; })) + '<p class="ket" data-km></p>', siap: tanda,
-      klik: function (e, l) { var b = e.target.closest('.ss-o .keping'); if (!b) return; var n = b.closest('.ss-o').dataset.n, v = b.dataset.v; S[n] = /^\d+$/.test(v) ? Number(v) : v; if (n === 'kertas' || n === 'mutu') simpanL('scn_' + n, v); tanda(l); s.berubah(); }, tombol: [{ t: 'Selesai', i: 'check', k: 'utama-b' }] });
+      klik: function (e, l) { var b = e.target.closest('.ss-o .keping'); if (!b) return; var n = b.closest('.ss-o').dataset.n, v = b.dataset.v; S[n] = /^\d+$/.test(v) ? Number(v) : v; if (n === 'kertas' || n === 'mutu') simpanL(n === 'mutu' ? 'scn_mt' : 'scn_kertas', v); tanda(l); s.berubah(); }, tombol: [{ t: 'Selesai', i: 'check', k: 'utama-b' }] });
   },
   lain: function () {
     var s = this, S = s.S; lembar({ judul: S.nama, fokus: false, isi: [['jpg', 'image', 'Simpan sebagai foto JPG', S.hal.length + ' foto'], ['tulisan', 'tulis', 'Ambil tulisannya', 'Dibaca dari gambar, lalu bisa disalin'], ['buang', 'delete', 'Buang scan ini', 'Semua halaman dihapus']].map(function (x) { return '<button type="button" class="baris-k sc-pl" data-id="' + x[0] + '"><span class="ik-b ' + (x[0] === 'buang' ? 'm' : '') + '">' + ik(x[1]) + '</span><span class="isi-penuh"><b>' + x[2] + '</b><span class="ket">' + x[3] + '</span></span></button>'; }).join(''), klik: function (e, l) {
       var b = e.target.closest('.sc-pl'); if (!b) return; l.tutup(); if (b.dataset.id === 'buang') tanya('Buang scan ini?', S.hal.length + ' halaman akan hilang.', 'Buang', 'merah').then(function (y) { if (y) s.buangDraf().then(function () { S.hal = []; s.S = null; ScanLayar.tutup(); }); });
-      else if (b.dataset.id === 'tulisan') s.jadi(function (bl) { new Response(bl).arrayBuffer().then(function (buf) { ScanHal.alat('tulisan', [{ buf: buf, nama: S.nama }]); }); }); else s.foto_(S);
+      else if (b.dataset.id === 'tulisan') s.jadi(function (bl) { new Response(bl).arrayBuffer().then(function (buf) { ScanHal.alat('tulisan', [{ buf: buf, nama: S.nama }]); }); }, 'unduh', S.mutu === 'asli' ? 'tajam' : ''); else s.foto_(S);
     } });
   },
-  foto_: function (S) { var s = this, o = [], nm = NamaBerkas.rapi(S.nama) || 'Scan', n = S.hal.length; Layar.buka({ persen: 0, judul: 'Membuat foto', ket: 'Mohon tunggu.', tombol: [] }); S.hal.reduce(function (p, h, i) { return p.then(function () { return s.kanvas(h, s.MUTU[S.mutu][0]); }).then(function (c) { return s.blob(c, 'image/jpeg', .88); }).then(function (b) { o.push([b, nm + (n > 1 ? ' ' + ('0' + (i + 1)).slice(-2) : '') + '.jpg']); Layar.isi({ persen: (i + 1) / n * 100, judul: 'Membuat foto ' + (i + 1) + ' dari ' + n, ket: 'Mohon tunggu.', tombol: [] }); }); }, Promise.resolve()).then(function () { Layar.tutup(); if (o.length < 6 || IOS) return unduhBanyak(o); return Promise.all(o.map(function (x) { return new Response(x[0]).arrayBuffer().then(function (b) { return [x[1], new Uint8Array(b)]; }); })).then(function (b) { unduh(new Blob([Xlsx.zip(b)], { type: 'application/zip' }), nm + '.zip'); }); }).catch(function (e) { Layar.tutup(); roti(e.message, 'err'); }); },
+  foto_: function (S) { var s = this, o = [], nm = NamaBerkas.rapi(S.nama) || 'Scan', n = S.hal.length; Layar.buka({ persen: 0, judul: 'Membuat foto', ket: 'Mohon tunggu.', tombol: [] }); S.hal.reduce(function (p, h, i) { return p.then(function () { return s.kanvas(h, s.MUTU[S.mutu][0]); }).then(function (c) { return s.blob(c, 'image/jpeg', S.mutu === 'asli' ? 1 : .88); }).then(function (b) { o.push([b, nm + (n > 1 ? ' ' + ('0' + (i + 1)).slice(-2) : '') + '.jpg']); Layar.isi({ persen: (i + 1) / n * 100, judul: 'Membuat foto ' + (i + 1) + ' dari ' + n, ket: 'Mohon tunggu.', tombol: [] }); }); }, Promise.resolve()).then(function () { Layar.tutup(); if (o.length < 6 || IOS) return unduhBanyak(o); return Promise.all(o.map(function (x) { return new Response(x[0]).arrayBuffer().then(function (b) { return [x[1], new Uint8Array(b)]; }); })).then(function (b) { unduh(new Blob([Xlsx.zip(b)], { type: 'application/zip' }), nm + '.zip'); }); }).catch(function (e) { Layar.tutup(); roti(e.message, 'err'); }); },
 
   /* ---------------------------------------------------------- PDF */
   /** Menunggu semua halaman selesai diolah, lalu membuat PDF dengan layar progres. */
-  jadi: function (fn) { var s = this, S = s.S; if (!S.hal.length) return; Layar.buka({ persen: 0, judul: 'Menyusun PDF', ket: S.hal.length + ' halaman', tombol: [] }); s.antre.then(function () { return s.susunPdf(S, S.mutu, function (p) { if (Layar.el) Layar.isi({ persen: p * 100, judul: 'Menyusun PDF', ket: S.hal.length + ' halaman', tombol: [] }); }); }).then(function (b) { Layar.tutup(); fn(b); }, function (e) { Layar.tutup(); roti('PDF gagal dibuat. ' + (e && e.message || ''), 'err'); }); },
-  susunPdf: function (S, mutu, maju) {
-    var s = this, M = s.MUTU[mutu], L = s.lembaran(S), asal = {}, no = 0;
+  jadi: function (fn, batas, mutu) { var s = this, S = s.S; if (!S.hal.length) return; Layar.buka({ persen: 0, judul: 'Menyusun PDF', ket: S.hal.length + ' halaman', tombol: [] }); s.antre.then(function () { return s.susunPdf(S, mutu || S.mutu, function (p) { if (Layar.el) Layar.isi({ persen: p * 100, judul: 'Menyusun PDF', ket: S.hal.length + ' halaman', tombol: [] }); }, batas); }).then(function (b) { Layar.tutup(); fn(b); }, function (e) { Layar.tutup(); roti('PDF gagal dibuat. ' + (e && e.message || ''), 'err'); }); },
+  /** Foto paling tajam yang muat di jatahnya. Dicoba tanpa kompres dulu (PNG), lalu JPEG mutu penuh, baru diturunkan sedikit demi sedikit. */
+  padat: function (c, jatah) {
+    var s = this, W = Math.max(c.width, c.height), penuh = 0, turun = function (i) {
+      var t = s.TURUN[i], akhir = i === s.TURUN.length - 1; if (!akhir && penuh * t[2] * (t[0] > 1 ? Math.min(1, W / 3423) : 1) > jatah * 1.15 || t[0] > 1 && t[0] >= W && !akhir) return turun(i + 1); var k = t[0] > 1 && t[0] < W ? ScanOlah.kecilkan(c, t[0]) : c;
+      return s.blob(k, 'image/jpeg', t[1], k === c).then(function (b) { return b.size <= jatah || akhir ? b : turun(i + 1); });
+    };
+    return s.utuh(c).then(function (u) { return u && u.n <= Math.min(jatah, s.BATAS.foto) ? u : s.blob(c, 'image/jpeg', 1, true).then(function (j) { penuh = j.size; return j.size <= jatah ? j : turun(0); }); }).then(function (b) { c.width = c.height = 0; return b; }, function (e) { c.width = c.height = 0; throw e; });
+  },
+  /** Titik gambar yang sama persis, dalam susunan yang bisa langsung dimasukkan ke PDF: {w, h, u, n}. Null bila browsernya tidak bisa. */
+  utuh: function (c) {
+    var w = c.width, h = c.height; return this.blob(c, 'image/png', 1, true).then(function (b) { return new Response(b).arrayBuffer(); }).then(function (B) {
+      var u = new Uint8Array(B), v = new DataView(B), i = 8, o = [], n = 0, k, p, t; while (i < u.length) { p = v.getUint32(i); t = String.fromCharCode(u[i + 4], u[i + 5], u[i + 6], u[i + 7]); if (t === 'IHDR' && (u[i + 16] !== 8 || u[i + 17] !== 2 || u[i + 20])) { o = null; break; } if (t === 'IDAT') { o.push(u.subarray(i + 8, i + 8 + p)); n += p; } i += 12 + p; }
+      if (o) { k = new Uint8Array(n); n = 0; o.forEach(function (x) { k.set(x, n); n += x.length; }); return k; }
+      if (!window.CompressionStream) return null; var d = c.getContext('2d').getImageData(0, 0, w, h).data, L = w * 3 + 1, x, y, a = 0, q = w * 4; k = new Uint8Array(L * h); n = 0;          // PNG dari Safari menyertakan lapisan tembus pandang, jadi disusun sendiri
+      for (y = 0; y < h; y++) { k[n++] = 2; for (x = 0; x < w; x++, a += 4) { k[n++] = d[a] - (y ? d[a - q] : 0); k[n++] = d[a + 1] - (y ? d[a + 1 - q] : 0); k[n++] = d[a + 2] - (y ? d[a + 2 - q] : 0); } }
+      return new Response(new Blob([k]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer().then(function (z) { return new Uint8Array(z); });
+    }).then(function (u) { return u && { w: w, h: h, u: u, n: u.length }; }).catch(function () { return null; });
+  },
+  /** batas: 'folder' atau 'unduh' (bawaan). Hanya mutu Paling tajam yang memerlukannya, mutu lain ukurannya sudah tetap. */
+  susunPdf: function (S, mutu, maju, batas) {
+    var s = this, M = s.MUTU[mutu], L = s.lembaran(S), asal = {}, no = 0, sisaFoto = S.hal.filter(function (h) { return h.j === 'foto'; }).length, jatah = s.BATAS[batas || 'unduh'];
+    Object.keys(s.pdfs).forEach(function (k) { var p = s.pdfs[k], n = S.hal.filter(function (h) { return h.p === k; }).length; if (n) jatah -= p.buf.byteLength * Math.min(1, n / (p.dok ? p.dok.numPages : n)); }); jatah = Math.max(2e6, jatah);
     return muatSkrip('js/vendor/pdf-lib.min.js').then(function () { return PDFLib.PDFDocument.create(); }).then(function (d) {
       d.setTitle(S.nama); d.setCreator('SIREKAP DAMKAR'); d.setProducer('SIREKAP DAMKAR'); var huruf = null;
       /* PDF asal yang tidak bisa disalin (misalnya terkunci) dijadikan gambar. */
       var sumber = function (k) { return asal[k] = asal[k] || PDFLib.PDFDocument.load(s.pdfs[k].buf).catch(function () { return null; }); };
-      var foto = function (x, hal, K) { return s.kanvas(x.hal, M[0]).then(function (c) { return s.blob(c, 'image/jpeg', M[1]); }).then(function (b) { return new Response(b).arrayBuffer(); }).then(function (b) { return d.embedJpg(b); }).then(function (g) { hal.drawImage(g, { x: x.x, y: K.h - x.y - x.h, width: x.w, height: x.h }); }); };
+      var tajam = function (x, hal, K) {
+        return s.kanvas(x.hal, M[0]).then(function (c) { var o = ScanOlah.kanvas(c.width, c.height); o.getContext('2d', { alpha: false }).drawImage(c, 0, 0); c.width = c.height = 0; return s.padat(o, jatah / Math.max(1, sisaFoto)); }).then(function (b) {
+          var y = K.h - x.y - x.h, P = PDFLib; sisaFoto--; jatah -= b.n || b.size; if (!b.u) return new Response(b).arrayBuffer().then(function (u) { return d.embedJpg(u); }).then(function (g) { hal.drawImage(g, { x: x.x, y: y, width: x.w, height: x.h }); });
+          var r = d.context.register(P.PDFRawStream.of(d.context.obj({ Type: 'XObject', Subtype: 'Image', Width: b.w, Height: b.h, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'FlateDecode', DecodeParms: { Predictor: 15, Colors: 3, BitsPerComponent: 8, Columns: b.w } }), b.u));
+          hal.pushOperators(P.pushGraphicsState(), P.concatTransformationMatrix(x.w, 0, 0, x.h, x.x, y), P.drawObject(hal.node.newXObject('Foto', r)), P.popGraphicsState());
+        });
+      };
+      var foto = mutu === 'asli' ? tajam : function (x, hal, K) { return s.kanvas(x.hal, M[0]).then(function (c) { return s.blob(c, 'image/jpeg', M[1]); }).then(function (b) { return new Response(b).arrayBuffer(); }).then(function (b) { return d.embedJpg(b); }).then(function (g) { hal.drawImage(g, { x: x.x, y: K.h - x.y - x.h, width: x.w, height: x.h }); }); };
       var isi = function (x, hal, K) {
         if (x.hal.j === 'foto') return foto(x, hal, K); return sumber(x.hal.p).then(function (sd) {
           if (!sd) return foto(x, hal, K); var p = sd.getPage(x.hal.n - 1), rot = (((p.getRotation().angle + x.hal.r * 90) % 360) + 360) % 360, kk = p.getCropBox(), y0 = K.h - x.y - x.h;
@@ -161,6 +210,23 @@ var ScanSusun = {
         }).then(function () { no++; if (maju) maju(no / L.length * .95); return jeda(0); });
       }, Promise.resolve()).then(function () { return d.save(); }).then(function (u) { return new Blob([u], { type: 'application/pdf' }); });
     });
+  }
+};
+
+/* ------------------------------------------------------------ satu halaman dengan resolusi penuh, bisa diperbesar sampai titik aslinya */
+var ScanBesar = {
+  /** buat(): menjanjikan kanvas halamannya. Cubit dengan dua jari, ketuk dua kali, tombol, atau roda tetikus + Ctrl. */
+  buka: function (judul, buat) {
+    var el = document.createElement('div'), sebelum = document.activeElement, c = null, z = 1, dasar = 1, jari = null, tek; el.className = 'sbs'; el.tabIndex = -1; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', judul);
+    el.innerHTML = '<header><button type="button" class="tbl-ik" data-b="tutup" aria-label="Tutup">' + ik('close') + '</button><div><b>' + esc(judul) + '</b><span>Menyiapkan…</span></div><button type="button" class="tbl-ik" data-b="kecil" aria-label="Perkecil" disabled>' + ik('minus') + '</button><button type="button" class="tbl-ik" data-b="besar" aria-label="Perbesar" disabled>' + ik('add') + '</button></header><div class="sbs-i"><span class="ss-t putar"></span></div>'; document.body.appendChild(el); el.focus({ preventScroll: true });
+    var w = $('.sbs-i', el), asli = function () { return 1 / dasar / (window.devicePixelRatio || 1); }, maks = function () { return Math.max(3, asli() * 2); }, ketuk = null;          // asli: satu titik foto tepat satu titik layar
+    var ukur = function (n, x, y) { if (!c) return; n = Math.max(1, Math.min(maks(), n)); var R = w.getBoundingClientRect(), a = x == null ? R.width / 2 : x - R.left, b = y == null ? R.height / 2 : y - R.top, k = c.getBoundingClientRect(), u = (a + R.left - k.left) / k.width, v = (b + R.top - k.top) / k.height; z = n; c.style.width = Math.round(c.width * dasar * z) + 'px'; k = c.getBoundingClientRect(); w.scrollLeft += k.left + u * k.width - a - R.left; w.scrollTop += k.top + v * k.height - b - R.top; $('[data-b=kecil]', el).disabled = z <= 1.01; $('[data-b=besar]', el).disabled = z >= maks() - .01; };
+    var pas = function () { if (!c) return; dasar = Math.min(w.clientWidth / c.width, 900 / c.width, Math.max(.05, w.clientHeight / c.height) * (w.clientWidth < 700 ? 9 : 1.6)); ukur(z); };
+    var tutup = function () { if (!el.isConnected) return; el.remove(); if (c) c.width = c.height = 0; document.removeEventListener('keydown', tek, true); window.removeEventListener('resize', pas); window.removeEventListener('pindah', tutup); if (sebelum && sebelum.isConnected) sebelum.focus({ preventScroll: true }); }, jarak = function (t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); };
+    tek = function (e) { if (e.key === 'Escape') { e.stopPropagation(); tutup(); } else if (e.key === '+' || e.key === '=') ukur(z * 1.5); else if (e.key === '-') ukur(z / 1.5); }; document.addEventListener('keydown', tek, true); window.addEventListener('resize', pas); window.addEventListener('pindah', tutup);
+    el.addEventListener('click', function (e) { var b = e.target.closest('[data-b]'); if (b) { if (b.dataset.b === 'tutup') tutup(); else ukur(b.dataset.b === 'besar' ? z * 1.6 : z / 1.6); } }); w.addEventListener('click', function (e) { var t = Date.now(); if (ketuk && t - ketuk.t < 350 && Math.hypot(e.clientX - ketuk.x, e.clientY - ketuk.y) < 30) { ketuk = null; ukur(z > 1.2 ? 1 : Math.max(2.2, asli()), e.clientX, e.clientY); } else ketuk = { t: t, x: e.clientX, y: e.clientY }; });
+    w.addEventListener('touchstart', function (e) { if (e.touches.length === 2) jari = { d: jarak(e.touches), z: z }; }, { passive: true }); w.addEventListener('touchmove', function (e) { if (!jari || e.touches.length !== 2) return; e.preventDefault(); ukur(jari.z * jarak(e.touches) / jari.d, (e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2); }, { passive: false }); w.addEventListener('touchend', function () { jari = null; }); w.addEventListener('wheel', function (e) { if (!e.ctrlKey) return; e.preventDefault(); ukur(z * Math.exp(-e.deltaY / 240), e.clientX, e.clientY); }, { passive: false });
+    buat().then(function (k) { if (!el.isConnected) { k.width = k.height = 0; return; } c = k; w.innerHTML = ''; w.appendChild(c); $('header span', el).textContent = angka(c.width) + ' × ' + angka(c.height) + ' titik. Cubit atau ketuk dua kali untuk memperbesar'; pas(); }).catch(function () { tutup(); roti('Halaman ini tidak bisa diperbesar.', 'err'); });
   }
 };
 

@@ -163,7 +163,7 @@ var GAS=(function(SpreadsheetApp,DriveApp,DocumentApp,SlidesApp,MimeType,Propert
    daftar kejadian notifikasi, dan sumber kontak CRM.
    TIDAK ada rahasia di berkas ini. Semua rahasia ada di Script Properties.
    ========================================================================== */
-var APP_VERSI = '3.22.0';
+var APP_VERSI = '3.23.0';
 var APP_NAMA = 'SIREKAP DAMKAR';
 var SESI_JAM = 72;                       // masa berlaku sesi biasa, 3 hari
 var SESI_INGAT_HARI = 30;                // masa berlaku bila "Ingat saya" dicentang; diperpanjang otomatis selama dipakai
@@ -200,6 +200,7 @@ var SCHEMA = {
   ANGGOTA_HAPUS: { pk: 'id_user', cols: ['id_user', 'waktu', 'oleh', 'data'] },          // akun yang dihapus Admin; data = username dan kontak lamanya, untuk memulihkan
   SCAN_FOLDER: { pk: 'id', cols: ['id', 'nama', 'dibuat', 'oleh'] },          // folder di menu Scan Dokumen
   SCAN_BERKAS: { pk: 'id', cols: ['id', 'id_folder', 'judul', 'nama_file', 'ext', 'ukuran', 'halaman', 'asal', 'sidik', 'drive_file_id', 'drive_url', 'dibuat', 'diubah', 'oleh'], angka: ['ukuran', 'halaman'] },
+  SCAN_MILIK: { pk: 'id', cols: ['id', 'id_user'] },          // pemilik dokumen (scn-...) dan folder (sfd-...) scan buatan anggota. Yang tidak tercatat di sini milik Admin
   BANNER: { pk: 'id', cols: ['id', 'judul', 'isi', 'warna', 'gambar_id', 'sasaran', 'daftar', 'mulai', 'selesai', 'aktif', 'dibuat', 'oleh'] },
   DIBACA: { pk: ['ref', 'id_user'], cols: ['ref', 'id_user', 'waktu'] },          // siapa sudah membuka dokumen bersama (sma-...) atau melihat banner (BNR-...)
   SKP_BALAS: { pk: ['id_user', 'periode'], cols: ['id_user', 'periode', 'isi', 'oleh', 'waktu', 'dibaca'] },          // balasan Admin untuk SKP_LAPOR: isi = JSON {tanggal: [pesan, waktu]}
@@ -271,6 +272,9 @@ var FITUR = [
 ];
 /** Menu yang boleh disembunyikan Admin di Pengaturan. Menu inti (laporan, arsip, anggota, log, hak akses, pengaturan) tidak termasuk. */
 var MENU_BISA_SEMBUNYI = ['galeri', 'peta', 'statistik', 'berkas', 'bersama', 'nomor', 'cetak-skp', 'banner', 'scan', 'dokumen', 'studio', 'kuisioner', 'rekrutmen', 'crm', 'pesan'];
+/** Menu yang bisa dijadikan tombol di Dashboard, dan bagian Dashboard yang bisa dimatikan (menu Atur Dashboard). */
+var DASBOR_MENU = ['input', 'daftar', 'pratinjau', 'galeri', 'statistik', 'arsip', 'berkas', 'anggota', 'scan', 'peta', 'nomor', 'bersama', 'cetak-skp', 'gen-skp', 'banner', 'log', 'dokumen', 'studio', 'kuisioner', 'rekrutmen', 'crm', 'pesan', 'akses', 'pengaturan'];
+var DASBOR_BAGIAN = ['tombol', 'angka', 'skp', 'banner', 'laporan'];
 /** Pilihan warna aplikasi. Kode warnanya ada di frontend (css/app.css dan js/tema.js). */
 var WARNA_TEMA = ['biru', 'merah', 'oranye', 'hijau', 'tosca', 'ungu', 'arang'];
 var FITUR_AKSI = {};
@@ -314,6 +318,9 @@ var PENGATURAN_BAWAAN = [
   ['SKP_CATATAN_SEMUA', 'YA', 'Catatan tanggal di Dashboard untuk akun baru: YA atau TIDAK (ikut tombol nyalakan/matikan semua)', 0],
   ['BANNER_POPUP', '', 'Banner yang tampil sebagai pop up saat masuk aplikasi, ditulis id=waktu dipisah koma (diatur dari menu Banner)', 0],
   ['LOG_SIMPAN_HARI', '30', 'Log Aktivitas yang lebih lama dari sekian hari terhapus sendiri. 0 = tidak pernah', 0],
+  ['SCAN_ANGGOTA', '', 'ID anggota yang boleh memakai menu Scan Dokumen, dipisah koma (diatur dari menu Kelola Anggota)', 0],
+  ['SCAN_SEMUA', 'TIDAK', 'YA = akun baru langsung boleh memakai menu Scan Dokumen', 0],
+  ['DASBOR_ATUR', '', 'Menu dan bagian yang tampil di Dashboard (diatur dari menu Atur Dashboard). Kosong = bawaan', 0],
   ['MENU_SEMBUNYI', '', 'Menu yang disembunyikan Admin untuk semua orang, dipisah koma (diatur dari menu Pengaturan)', 0],
   ['AKSES_MODE', 'peran', 'peran / regu — cara hak akses diatur', 0],
   ['AKSES_ATUR', '', 'JSON hak akses khusus (diatur dari menu Hak Akses)', 0],
@@ -1041,7 +1048,7 @@ function apiBoot_(p, me) {
     me: me, menu: menu, set: set, versi: APP_VERSI, hari: hariIni_(), zona: { 'Asia/Jakarta': 'WIB', 'Asia/Makassar': 'WITA', 'Asia/Jayapura': 'WIT' }[zona_()] || '',
     ringkas: ringkasDashboard_(me), belum: laporanBelum_(me), notif: (me.akses.log !== 'tidak' ? jumlahBelumDibaca_(me) : 0) + bagi.baru + kabarSkp_(me).concat(kabarSalinan_(me), kabarBalas_(me)).filter(function (r) { return r.dibaca !== 'YA'; }).length, bagi: bagi.n, banner: bannerSaya_(me), peran: PERAN,
     regu: daftarKoma_(setelan_('DAFTAR_REGU')), jenis: daftarKoma_(setelan_('JENIS_KEGIATAN')),
-    kuis: me.akses.kuisioner !== 'tidak' ? kuisMenunggu_(me) : 0, ttd: ttdMenunggu_(me), skp: skpDasbor_(me), sembunyi: menuSembunyi_()
+    kuis: me.akses.kuisioner !== 'tidak' ? kuisMenunggu_(me) : 0, ttd: ttdMenunggu_(me), skp: skpDasbor_(me), sembunyi: menuSembunyi_(), scan: scanBoleh_(me), dasbor: dasborAtur_(me)
   };
 }
 
@@ -2483,7 +2490,7 @@ function contohFoto_(rows) {
    ========================================================================== */
 function ruteAnggota_() {
   return {
-    'ang.list': { cache: true, fn: function () { var mati = skpDasborMati_(), tanpa = skpCatatanMati_(); return DB.all('USERS').filter(function (u) { return !akunHapus_(u); }).map(function (u) { var r = barisAnggota_(u); if (u.role !== 'RELAWAN') { r.skp = mati.indexOf(u.id_user) < 0; r.cat = tanpa.indexOf(u.id_user) < 0; } return r; }).sort(function (a, b) { return (a.aktif === b.aktif ? 0 : a.aktif ? -1 : 1) || a.nama.localeCompare(b.nama); }); } },
+    'ang.list': { cache: true, fn: function () { var mati = skpDasborMati_(), tanpa = skpCatatanMati_(), scan = scanIzin_(); return DB.all('USERS').filter(function (u) { return !akunHapus_(u); }).map(function (u) { var r = barisAnggota_(u); if (u.role !== 'RELAWAN') { r.skp = mati.indexOf(u.id_user) < 0; r.cat = tanpa.indexOf(u.id_user) < 0; } if (u.role !== 'ADMIN') r.scan = scan.indexOf(u.id_user) > -1; return r; }).sort(function (a, b) { return (a.aktif === b.aktif ? 0 : a.aktif ? -1 : 1) || a.nama.localeCompare(b.nama); }); } },
     'ang.simpan': { tulis: true, tanpaIngat: true, fn: apiAngSimpan_ }, 'ang.status': { tulis: true, fn: apiAngStatus_ },
     'ang.reset': { tulis: true, tanpaIngat: true, fn: apiAngReset_ }, 'ang.impor': { tulis: true, tanpaIngat: true, fn: apiAngImpor_ }
   };
@@ -2500,6 +2507,7 @@ function buatAkun_(d) {
   var u = { id_user: idBaru_('USR'), nama: bersih_(d.nama, 100), nrp: bersih_(d.nrp, 30), regu: bersih_(d.regu, 40), jabatan: bersih_(d.jabatan, 60), username: lower_(d.username), sandi_hash: hashSandi_(sandi, salt), salt: salt, role: d.role, status_aktif: 'YA', wajib_ganti_sandi: 'YA', dibuat: nowIso_(), email: lower_(d.email), no_wa: hp08_(d.no_wa), foto_id: d.foto_id || '', sesi_sejak: 0, keterangan: bersih_(d.keterangan, 200), status_wa: d.status_wa || '' };
   DB.insert('USERS', [u]); simpanSandi_(u, sandi); setProp_('FOLDER_BARU', '1');          // foldernya dibuat sesudah ini, lihat Akun.gs
   if (u.role !== 'ADMIN' && u.role !== 'RELAWAN' && setelan_('SKP_CATATAN_SEMUA') === 'TIDAK') simpanSetelan_({ SKP_CATATAN_MATI: skpCatatanMati_().concat([u.id_user]).join(', ') });
+  if (u.role !== 'ADMIN' && setelan_('SCAN_SEMUA') === 'YA') simpanSetelan_({ SCAN_ANGGOTA: scanIzin_().concat([u.id_user]).join(', ') });
   return { u: u, sandi: sandi };
 }
 function cekAnggota_(p, id) {
@@ -2524,7 +2532,7 @@ function apiAngSimpan_(p, me) {
   cekHakAkun_(me, u, p.role); if (u.role === 'ADMIN' && p.role !== 'ADMIN' && !adminTersisa_(u.id_user)) throw galat_('VALIDATION', 'Harus ada minimal satu Admin aktif.');
   var namaLama = u.nama; if (p.role === 'ADMIN') delProp_('SANDI_' + u.id_user);          // sandi akun Admin tidak disimpan salinannya
   DB.update('USERS', p.id, { nama: bersih_(p.nama, 100), nrp: bersih_(p.nrp, 30), regu: bersih_(p.regu, 40), jabatan: bersih_(p.jabatan, 60), username: lower_(p.username), role: p.role, email: lower_(p.email), no_wa: hp08_(p.no_wa), keterangan: bersih_(p.keterangan, 200) });
-  if (bersih_(p.nama, 100) !== namaLama) gantiNamaFolder_(DB.get('USERS', p.id));   // folder Drive mengikuti nama baru
+  if (bersih_(p.nama, 100) !== namaLama) { gantiNamaFolder_(DB.get('USERS', p.id)); gantiNamaScan_(DB.get('USERS', p.id)); }   // folder Drive mengikuti nama baru
   log_(me, 'AKUN', p.nama, 'Memperbarui data anggota'); return { id: p.id };
 }
 function apiAngStatus_(p, me) {
@@ -2643,50 +2651,94 @@ function siapkanFolderAkun_(maks, ms) {
 
 /* ######## Scan.gs ######## */
 /* ==========================================================================
-   Scan.gs — penyimpanan menu Scan Dokumen, khusus Admin. (v3.22)
-   Hasil scan dan hasil alat PDF (gabung, pisah, ubah ke Word/Excel) dibuat di HP atau laptop Admin, lalu disimpan ke sini,
-   tersusun dalam folder buatan Admin. Letaknya di Drive: SIREKAP DAMKAR / Scan Dokumen / nama folder.
+   Scan.gs — penyimpanan menu Scan Dokumen. (v3.22, izin dan folder per anggota v3.23)
+   Hasil scan dan hasil alat PDF dibuat di HP atau laptop, lalu disimpan ke sini, tersusun dalam folder.
+   - Admin: SIREKAP DAMKAR / Scan Dokumen / nama folder. Dipakai bersama semua akun Admin.
+   - Anggota yang diizinkan Admin: SIREKAP DAMKAR / Scan Dokumen Anggota / nama anggota / nama folder.
+     Ia hanya melihat miliknya sendiri. Admin melihat dan mengelola milik semua anggota.
    Cara mengirim dan memeriksa berkasnya sama dengan Arsip Dokumen (ArsipDokumen.gs).
    ========================================================================== */
 var SCAN_ASAL = ['scan', 'unggah', 'gabung', 'pisah', 'pdf-word', 'pdf-excel', 'word-excel', 'word-pdf'];
 function ruteScan_() {
+  var izin = function (fn) { return function (p, me) { if (!scanBoleh_(me)) throw galat_('FORBIDDEN', 'Menu Scan Dokumen belum dibuka untuk akun Anda. Minta Admin menyalakannya.'); return fn(p, me); }; };
   return {
-    'scan.list': { admin: true, cache: true, fn: apiScanList_ }, 'scan.ambil': { admin: true, fn: function (p) { return isiBerkas_(scan_(p.id), p.ke); } },
-    'scan.simpan': { admin: true, tulis: 'mandiri', fn: apiScanSimpan_ }, 'scan.ubah': { admin: true, tulis: 'mandiri', fn: apiScanUbah_ }, 'scan.hapus': { admin: true, tulis: 'mandiri', fn: apiScanHapus_ },
-    'scan.folder': { admin: true, tulis: 'mandiri', fn: apiScanFolder_ }, 'scan.folderHapus': { admin: true, tulis: 'mandiri', fn: apiScanFolderHapus_ }
+    'scan.list': { cache: true, fn: izin(apiScanList_) }, 'scan.ambil': { fn: izin(function (p, me) { return isiBerkas_(scan_(p.id, me), p.ke); }) },
+    'scan.simpan': { tulis: 'mandiri', fn: izin(apiScanSimpan_) }, 'scan.ubah': { tulis: 'mandiri', fn: izin(apiScanUbah_) }, 'scan.hapus': { tulis: 'mandiri', fn: izin(apiScanHapus_) },
+    'scan.folder': { tulis: 'mandiri', fn: izin(apiScanFolder_) }, 'scan.folderHapus': { tulis: 'mandiri', fn: izin(apiScanFolderHapus_) },
+    'ang.scan': { admin: true, tulis: true, fn: apiAngScan_ }
   };
 }
-function scan_(id) { var r = DB.get('SCAN_BERKAS', String(id || '')); if (!r) throw galat_('NOT_FOUND', 'Dokumen ini sudah tidak ada.'); return r; }
+
+/* ------------------------------------------------------------ izin per anggota
+   Awalnya hanya Admin. Admin menyalakannya per anggota atau untuk semua sekaligus di Kelola Anggota. */
+function scanIzin_() { return daftarKoma_(setelan_('SCAN_ANGGOTA')); }
+function scanBoleh_(me) { return me.role === 'ADMIN' || scanIzin_().indexOf(me.id) > -1; }
+/** p.id = 'SEMUA': semua anggota sekaligus, dan akun baru mengikuti pilihan ini. Mematikan izin tidak menghapus dokumennya. */
+function apiAngScan_(p, me) {
+  var semua = p.id === 'SEMUA', u = semua ? null : DB.get('USERS', String(p.id || '')), ada = {}, set = {};
+  if (!semua && (!u || akunHapus_(u))) throw galat_('NOT_FOUND', 'Anggota tidak ditemukan.'); if (u && u.role === 'ADMIN') throw galat_('VALIDATION', 'Akun Admin selalu bisa memakai Scan Dokumen.');
+  DB.all('USERS').forEach(function (x) { if (x.role !== 'ADMIN') ada[x.id_user] = akunHapus_(x) ? 2 : 1; });
+  var kena = semua ? Object.keys(ada).filter(function (id) { return ada[id] === 1; }) : [u.id_user], izin = scanIzin_().filter(function (id) { return ada[id] && kena.indexOf(id) < 0; });
+  set.SCAN_ANGGOTA = (p.nyala ? izin.concat(kena) : izin).join(', '); if (semua) set.SCAN_SEMUA = p.nyala ? 'YA' : 'TIDAK';
+  simpanSetelan_(set); log_(me, 'AKUN', semua ? 'Semua anggota' : u.nama, (p.nyala ? 'Menyalakan' : 'Mematikan') + ' menu Scan Dokumen'); return { nyala: !!p.nyala, n: kena.length };
+}
+
+/* ------------------------------------------------------------ pemilik
+   '' = milik Admin (dipakai bersama semua Admin). Selain itu ID anggota yang membuatnya. */
+function pemilikScan_(id) { var r = DB.get('SCAN_MILIK', String(id || '')); return r ? r.id_user : ''; }
+function akuScan_(me) { return me.role === 'ADMIN' ? '' : me.id; }
+function lihatScan_(id, me) { return me.role === 'ADMIN' || pemilikScan_(id) === me.id; }
+function catatMilik_(id, uid) { if (uid && !DB.get('SCAN_MILIK', id)) DB.insert('SCAN_MILIK', [{ id: id, id_user: uid }]); }
+/** Dokumen yang boleh dibuka orang ini. Milik orang lain dijawab sama seperti yang tidak ada. */
+function scan_(id, me) { var r = DB.get('SCAN_BERKAS', String(id || '')); if (!r || !lihatScan_(r.id, me)) throw galat_('NOT_FOUND', 'Dokumen ini sudah tidak ada.'); return r; }
+function folderScan_(id, me) { var r = DB.get('SCAN_FOLDER', String(id || '')); return r && lihatScan_(r.id, me) ? r : null; }
 function ringkasScan_(r) { return { id: r.id, f: r.id_folder, j: r.judul, n: r.nama_file, e: r.ext, u: r.ukuran, h: r.halaman, a: r.asal, t: r.dibuat }; }
-function apiScanList_() {
-  var urut = function (a, b) { return a.dibuat < b.dibuat ? 1 : a.dibuat > b.dibuat ? -1 : 0; };
-  return { folder: DB.all('SCAN_FOLDER').sort(function (a, b) { return lower_(a.nama) < lower_(b.nama) ? -1 : 1; }).map(function (r) { return { id: r.id, nama: r.nama }; }), rows: DB.all('SCAN_BERKAS').sort(urut).slice(0, 3000).map(ringkasScan_) };
+/** folder dan rows = milik sendiri (Admin: milik bersama Admin). Khusus Admin: anggota = {orang, folder, rows} milik semua anggota, tiap baris bertanda o = ID pemiliknya. */
+function apiScanList_(p, me) {
+  var aku = akuScan_(me), milik = {}, urut = function (a, b) { return a.dibuat < b.dibuat ? 1 : a.dibuat > b.dibuat ? -1 : 0; }; DB.all('SCAN_MILIK').forEach(function (r) { milik[r.id] = r.id_user; });
+  var F = DB.all('SCAN_FOLDER').sort(function (a, b) { return lower_(a.nama) < lower_(b.nama) ? -1 : 1; }), B = DB.all('SCAN_BERKAS').sort(urut), punya = function (r) { return (milik[r.id] || '') === aku; };
+  var out = { folder: F.filter(punya).map(function (r) { return { id: r.id, nama: r.nama }; }), rows: B.filter(punya).slice(0, 3000).map(ringkasScan_) }; if (me.role !== 'ADMIN') return out;
+  var izin = scanIzin_(), n = {}, akhir = {}, bertanda = function (r, o) { o.o = milik[r.id]; return o; }, lain = B.filter(function (r) { return milik[r.id]; }); lain.forEach(function (r) { var o = milik[r.id]; n[o] = (n[o] || 0) + 1; if (!akhir[o]) akhir[o] = r.dibuat; });
+  out.anggota = {
+    orang: DB.all('USERS').filter(function (u) { return u.role !== 'ADMIN' ? n[u.id_user] || (izin.indexOf(u.id_user) > -1 && u.status_aktif === 'YA') : n[u.id_user]; }).map(function (u) { return { id: u.id_user, nama: u.nama, regu: u.regu, foto: u.foto_id, n: n[u.id_user] || 0, t: akhir[u.id_user] || '', izin: izin.indexOf(u.id_user) > -1 ? 1 : undefined, hapus: akunHapus_(u) ? 1 : undefined }; }).sort(function (a, b) { return a.nama.localeCompare(b.nama); }),
+    folder: F.filter(function (r) { return milik[r.id]; }).map(function (r) { return bertanda(r, { id: r.id, nama: r.nama }); }), rows: lain.slice(0, 3000).map(function (r) { return bertanda(r, ringkasScan_(r)); })
+  }; return out;
 }
-/** Folder kosong ('') = Umum, selalu ada dan tidak bisa dihapus. */
-function folderScanSah_(id) { id = String(id || ''); return id && DB.get('SCAN_FOLDER', id) ? id : ''; }
-function indukScan_() { return folderInduk_('Scan Dokumen', 'FD_SCAN_DOKUMEN'); }
-function driveScan_(idFolder) {
-  var r = idFolder ? DB.get('SCAN_FOLDER', idFolder) : null, pk = 'FD_S_' + (r ? r.id : 'UMUM'), f = folderHidup_(prop_(pk)); if (f) return f; var induk = indukScan_();
-  return kunci_(function () { var g = folderHidup_(prop_(pk)); if (g) return g; g = subHidup_(induk, r ? namaDrive_(r.nama) : 'Umum'); setPropLangsung_(pk, g.getId()); return g; });
+/** Folder kosong ('') = Umum, selalu ada dan tidak bisa dihapus. Dokumen hanya boleh masuk ke folder milik pemiliknya sendiri. */
+function folderScanSah_(id, uid) { id = String(id || ''); return id && DB.get('SCAN_FOLDER', id) && pemilikScan_(id) === uid ? id : ''; }
+
+/* ------------------------------------------------------------ folder Drive */
+function propHidup_(pk, buat) { var f = folderHidup_(prop_(pk)); if (f) return f; return kunci_(function () { var g = folderHidup_(prop_(pk)); if (g) return g; g = buat(); setPropLangsung_(pk, g.getId()); return g; }); }
+/** uid '' = folder induk Admin. Folder anggota dibuat saat ia pertama kali menyimpan. */
+function indukScan_(uid) {
+  if (!uid) return folderInduk_('Scan Dokumen', 'FD_SCAN_DOKUMEN'); var pk = 'FD_SA_' + uid, f = folderHidup_(prop_(pk)); if (f) return f;
+  var akar = folderInduk_('Scan Dokumen Anggota', 'FD_SCAN_ANGGOTA'); return propHidup_(pk, function () { var u = DB.get('USERS', uid); return subHidup_(akar, u ? namaFolder_(u) : uid); });
 }
+/** Folder Umum milik anggota = foldernya sendiri. */
+function driveScan_(idFolder, uid) {
+  var r = idFolder ? DB.get('SCAN_FOLDER', idFolder) : null; if (!r && uid) return indukScan_(uid); var pk = 'FD_S_' + (r ? r.id : 'UMUM'), f = folderHidup_(prop_(pk)); if (f) return f;
+  var induk = indukScan_(uid); return propHidup_(pk, function () { return subHidup_(induk, r ? namaDrive_(r.nama) : 'Umum'); });
+}
+/** Nama anggota berganti: nama foldernya di Drive ikut berganti. */
+function gantiNamaScan_(u) { var f = folderHidup_(prop_('FD_SA_' + u.id_user)); if (f) try { f.setName(namaFolder_(u)); } catch (e) { } }
 function namaDrive_(s) { return String(s).replace(/[\\\/:*?"<>|]/g, '-').trim() || 'Folder'; }
 function judulScan_(p) { wajib_(p, { judul: 'Nama dokumen' }); return bersih_(p.judul, 120).replace(/\s+/g, ' '); }
 
 function apiScanSimpan_(p, me) {
-  var id = berkasId_(p.id), ada = DB.get('SCAN_BERKAS', id); if (ada) return ringkasScan_(ada);          // permintaan yang diulang tidak menggandakan dokumen
-  var judul = judulScan_(p), fd = folderScanSah_(p.folder), b = terimaBerkas_(p, id, me), file = simpanBerkas_(driveScan_(fd), b, judul);
+  var id = berkasId_(p.id), aku = akuScan_(me), ada = DB.get('SCAN_BERKAS', id); if (ada) { if (pemilikScan_(id) !== aku) throw galat_('VALIDATION', 'ID dokumen sudah dipakai.'); return ringkasScan_(ada); }          // permintaan yang diulang tidak menggandakan dokumen
+  var judul = judulScan_(p), fd = folderScanSah_(p.folder, aku), b = terimaBerkas_(p, id, me), file = simpanBerkas_(driveScan_(fd, aku), b, judul);
   return kunci_(function () {
     var dobel = DB.get('SCAN_BERKAS', id); if (dobel) { file.setTrashed(true); return ringkasScan_(dobel); }
-    var r = { id: id, id_folder: folderScanSah_(fd), judul: judul, nama_file: b.nama, ext: b.ext, ukuran: b.bytes.length, halaman: Math.max(0, Math.min(9999, Math.floor(Number(p.halaman) || 0))), asal: SCAN_ASAL.indexOf(p.asal) > -1 ? p.asal : 'unggah', sidik: b.sidik, drive_file_id: file.getId(), drive_url: file.getUrl(), dibuat: nowIso_(), diubah: '', oleh: me.nama };
-    DB.insert('SCAN_BERKAS', [r]); log_(me, 'UNGGAH', judul, 'Menyimpan ' + BERKAS_JENIS[b.ext][0] + ' ke Scan Dokumen'); return ringkasScan_(r);
+    var r = { id: id, id_folder: folderScanSah_(fd, aku), judul: judul, nama_file: b.nama, ext: b.ext, ukuran: b.bytes.length, halaman: Math.max(0, Math.min(9999, Math.floor(Number(p.halaman) || 0))), asal: SCAN_ASAL.indexOf(p.asal) > -1 ? p.asal : 'unggah', sidik: b.sidik, drive_file_id: file.getId(), drive_url: file.getUrl(), dibuat: nowIso_(), diubah: '', oleh: me.nama };
+    catatMilik_(id, aku); DB.insert('SCAN_BERKAS', [r]); log_(me, 'UNGGAH', judul, 'Menyimpan ' + BERKAS_JENIS[b.ext][0] + ' ke Scan Dokumen'); return ringkasScan_(r);
   });
 }
 /** Ganti nama, pindah folder, atau keduanya. p.ids: memindahkan beberapa dokumen sekaligus. */
 function apiScanUbah_(p, me) {
-  var ids = (Array.isArray(p.ids) ? p.ids : [p.id]).slice(0, 100), pindah = p.folder !== undefined, fd = pindah ? folderScanSah_(p.folder) : '', tuju = null, judul = p.judul !== undefined && ids.length === 1 ? judulScan_(p) : '';
+  var ids = (Array.isArray(p.ids) ? p.ids : [p.id]).slice(0, 100).map(String), uid = pemilikScan_(scan_(ids[0], me).id), pindah = p.folder !== undefined, fd = pindah ? folderScanSah_(p.folder, uid) : '', tuju = null, judul = p.judul !== undefined && ids.length === 1 ? judulScan_(p) : '';
   if (pindah && p.folder && !fd) throw galat_('NOT_FOUND', 'Folder ini sudah tidak ada.');
-  if (pindah) tuju = driveScan_(fd);
-  ids.forEach(function (id) { var r = scan_(id); try { var f = DriveApp.getFileById(r.drive_file_id); if (judul && judul !== r.judul) f.setName(namaDrive_(judul) + '.' + r.ext); if (pindah && r.id_folder !== fd) f.moveTo(tuju); } catch (e) { } });
+  ids.forEach(function (id) { if (pemilikScan_(scan_(id, me).id) !== uid) throw galat_('VALIDATION', 'Pilih dokumen milik satu orang saja.'); }); if (pindah) tuju = driveScan_(fd, uid);
+  ids.forEach(function (id) { var r = scan_(id, me); try { var f = DriveApp.getFileById(r.drive_file_id); if (judul && judul !== r.judul) f.setName(namaDrive_(judul) + '.' + r.ext); if (pindah && r.id_folder !== fd) f.moveTo(tuju); } catch (e) { } });
   return kunci_(function () {
     var out = []; ids.forEach(function (id) { if (!DB.get('SCAN_BERKAS', id)) return; var set = { diubah: nowIso_() }; if (judul) { set.judul = judul; set.nama_file = namaDrive_(judul) + '.' + DB.get('SCAN_BERKAS', id).ext; } if (pindah) set.id_folder = fd; out.push(ringkasScan_(DB.update('SCAN_BERKAS', id, set))); });
     if (out.length) log_(me, 'UBAH', out.length > 1 ? out.length + ' dokumen' : out[0].j, pindah && !judul ? 'Memindahkan dokumen di Scan Dokumen' : 'Mengubah dokumen di Scan Dokumen'); return out;
@@ -2695,29 +2747,32 @@ function apiScanUbah_(p, me) {
 /** Berkas masuk ke Sampah Google Drive, jadi masih bisa dikembalikan pemilik Drive selama 30 hari. */
 function buangScan_(rows, me, ket) {
   rows.forEach(function (r) { try { DriveApp.getFileById(r.drive_file_id).setTrashed(true); } catch (e) { } });
-  DB.hapus('SCAN_BERKAS', rows.map(function (r) { return r.id; })); if (ket) log_(me, 'HAPUS', rows.length > 1 ? rows.length + ' dokumen' : rows[0].judul, ket);
+  var ids = rows.map(function (r) { return r.id; }); DB.hapus('SCAN_BERKAS', ids); DB.hapus('SCAN_MILIK', ids); if (ket) log_(me, 'HAPUS', rows.length > 1 ? rows.length + ' dokumen' : rows[0].judul, ket);
 }
+/** Untuk log: Admin yang mengubah dokumen anggota ikut dicatat namanya. */
+function milikSiapa_(id, me) { var uid = pemilikScan_(id), u = uid && uid !== me.id ? DB.get('USERS', uid) : null; return u ? ' milik ' + u.nama : ''; }
 function apiScanHapus_(p, me) {
   var ids = (Array.isArray(p.ids) ? p.ids : [p.id]).slice(0, 100);
-  return kunci_(function () { var rows = ids.map(function (id) { return DB.get('SCAN_BERKAS', String(id || '')); }).filter(Boolean); if (rows.length) buangScan_(rows, me, 'Menghapus dokumen dari Scan Dokumen'); return rows.length; });
+  return kunci_(function () { var rows = ids.map(function (id) { return DB.get('SCAN_BERKAS', String(id || '')); }).filter(function (r) { return r && lihatScan_(r.id, me); }); if (rows.length) buangScan_(rows, me, 'Menghapus dokumen dari Scan Dokumen' + milikSiapa_(rows[0].id, me)); return rows.length; });
 }
 
 /* ------------------------------------------------------------ folder */
 function apiScanFolder_(p, me) {
-  wajib_(p, { nama: 'Nama folder' }); var nama = bersih_(p.nama, 60).replace(/\s+/g, ' '), id = String(p.id || ''), lama = id ? DB.get('SCAN_FOLDER', id) : null;
+  wajib_(p, { nama: 'Nama folder' }); var nama = bersih_(p.nama, 60).replace(/\s+/g, ' '), id = String(p.id || ''), lama = id ? folderScan_(id, me) : null, uid = lama ? pemilikScan_(id) : akuScan_(me);
   if (p.ubah && !lama) throw galat_('NOT_FOUND', 'Folder ini sudah tidak ada.'); if (!/^[\w-]{6,60}$/.test(id)) throw galat_('VALIDATION', 'Permintaan tidak lengkap. Muat ulang halaman.');
-  if (lower_(nama) === 'umum' || DB.all('SCAN_FOLDER').some(function (r) { return r.id !== id && lower_(namaDrive_(r.nama)) === lower_(namaDrive_(nama)); })) throw galat_('VALIDATION', 'Folder dengan nama ini sudah ada.', { nama: 'Pakai nama lain.' });
+  if (!lama && DB.get('SCAN_FOLDER', id)) throw galat_('VALIDATION', 'Permintaan tidak lengkap. Muat ulang halaman.');
+  if (lower_(nama) === 'umum' || DB.all('SCAN_FOLDER').some(function (r) { return r.id !== id && pemilikScan_(r.id) === uid && lower_(namaDrive_(r.nama)) === lower_(namaDrive_(nama)); })) throw galat_('VALIDATION', 'Folder dengan nama ini sudah ada.', { nama: 'Pakai nama lain.' });
   if (lama && lama.nama !== nama) { var f = folderHidup_(prop_('FD_S_' + id)); if (f) f.setName(namaDrive_(nama)); }
-  kunci_(function () { var r = DB.get('SCAN_FOLDER', id); if (r) DB.update('SCAN_FOLDER', id, { nama: nama }); else DB.insert('SCAN_FOLDER', [{ id: id, nama: nama, dibuat: nowIso_(), oleh: me.nama }]); log_(me, r ? 'UBAH' : 'UNGGAH', nama, (r ? 'Mengganti nama' : 'Membuat') + ' folder Scan Dokumen'); });
+  kunci_(function () { var r = DB.get('SCAN_FOLDER', id); if (r) DB.update('SCAN_FOLDER', id, { nama: nama }); else { catatMilik_(id, uid); DB.insert('SCAN_FOLDER', [{ id: id, nama: nama, dibuat: nowIso_(), oleh: me.nama }]); } log_(me, r ? 'UBAH' : 'UNGGAH', nama, (r ? 'Mengganti nama' : 'Membuat') + ' folder Scan Dokumen' + milikSiapa_(id, me)); });
   return { id: id, nama: nama };
 }
 /** p.isi = 'hapus': dokumennya ikut dihapus. Selain itu dokumennya dipindah ke folder Umum. */
 function apiScanFolderHapus_(p, me) {
-  var r = DB.get('SCAN_FOLDER', String(p.id || '')); if (!r) return { n: 0 }; var isi = DB.cari('SCAN_BERKAS', { id_folder: r.id }), umum = isi.length && p.isi !== 'hapus' ? driveScan_('') : null, nama = r.nama;
+  var r = folderScan_(p.id, me); if (!r) return { n: 0 }; var uid = pemilikScan_(r.id), siapa = milikSiapa_(r.id, me), isi = DB.cari('SCAN_BERKAS', { id_folder: r.id }), umum = isi.length && p.isi !== 'hapus' ? driveScan_('', uid) : null, nama = r.nama;
   if (umum) isi.forEach(function (x) { try { DriveApp.getFileById(x.drive_file_id).moveTo(umum); } catch (e) { } });
   kunci_(function () {
     var ada = DB.cari('SCAN_BERKAS', { id_folder: r.id }); if (p.isi === 'hapus') { if (ada.length) buangScan_(ada, me, ''); } else ada.forEach(function (x) { DB.update('SCAN_BERKAS', x.id, { id_folder: '' }); });
-    DB.hapus('SCAN_FOLDER', [r.id]); log_(me, 'HAPUS', nama, 'Menghapus folder Scan Dokumen' + (ada.length ? p.isi === 'hapus' ? ' beserta ' + ada.length + ' dokumen' : ', ' + ada.length + ' dokumen dipindah ke Umum' : ''));
+    DB.hapus('SCAN_FOLDER', [r.id]); DB.hapus('SCAN_MILIK', [r.id]); log_(me, 'HAPUS', nama, 'Menghapus folder Scan Dokumen' + siapa + (ada.length ? p.isi === 'hapus' ? ' beserta ' + ada.length + ' dokumen' : ', ' + ada.length + ' dokumen dipindah ke Umum' : ''));
   });
   var f = folderHidup_(prop_('FD_S_' + r.id)); if (f) f.setTrashed(true); delProp_('FD_S_' + r.id); return { n: isi.length };
 }
@@ -2734,7 +2789,7 @@ function ruteAdmin_() {
     'atur.get': { admin: true, fn: apiAturGet_ }, 'atur.simpan': { admin: true, tulis: true, fn: apiAturSimpan_ }, 'atur.rahasia': { admin: true, tulis: 'mandiri', tanpaIngat: true, fn: apiAturRahasia_ },
     'atur.logo': { admin: true, tulis: 'mandiri', tanpaIngat: true, fn: apiAturLogo_ }, 'publik.logo': { publik: true, fn: apiPublikLogo_ },
     'atur.tampilan': { admin: true, tulis: true, fn: apiAturTampilan_ },
-    'atur.menu': { admin: true, tulis: true, fn: apiAturMenu_ },
+    'atur.menu': { admin: true, tulis: true, fn: apiAturMenu_ }, 'atur.dasbor': { admin: true, tulis: true, fn: apiAturDasbor_ },
     'sinkron': { tulis: 'mandiri', tanpaIngat: true, fn: apiSinkron_ },
     'atur.segarkan': { admin: true, tulis: 'mandiri', fn: function () { bersihkanCache(); return true; } }
   };
@@ -2756,6 +2811,7 @@ function gerbangAkses_(aksi, me) {
   // penugasan pribadi menang: pejabat tetap boleh menandatangani walau fitur dokumen dibatasi
   if ((aksi === 'dok.setujui' || aksi === 'dok.tolak' || aksi === 'dok.pin' || aksi === 'dok.get' || aksi === 'dok.list') && l === 'tidak' && pejabatSaya_(me)) return true;
   if (aksi === 'dok.setujui' && l === 'baca' && pejabatSaya_(me)) return true;
+  if ((aksi === 'berkas.potong' || aksi === 'berkas.rapikan') && scanBoleh_(me)) return true;          // Scan Dokumen mengirim berkas besar dengan cara yang sama
   return m.butuh === 'baca' ? l !== 'tidak' : l === 'crud';
 }
 function apiAksesGet_() {
@@ -2872,6 +2928,22 @@ function apiAturMenu_(p, me) {
   if (!Array.isArray(p.sembunyi)) throw galat_('VALIDATION', 'Pilihan menu tidak terbaca.');
   var a = MENU_BISA_SEMBUNYI.filter(function (m) { return p.sembunyi.indexOf(m) > -1; });
   simpanSetelan_({ MENU_SEMBUNYI: a.join(', ') }); log_(me, 'PENGATURAN', 'Atur Menu', a.length ? 'Menyembunyikan menu: ' + a.join(', ') : 'Menampilkan semua menu'); return a;
+}
+
+/* ------------------------------------------------------------ isi Dashboard
+   Admin memilih tombol menu apa saja yang tampil di Dashboard, urutannya, dan bagian mana yang dimatikan. Satu susunan untuk akun
+   Admin, satu untuk anggota (Pimpinan Regu, Anggota, Relawan). Hanya tampilan: hak akses dan daftar menu di samping tidak berubah. */
+function dasborSemua_() { return jsonAtau_(setelan_('DASBOR_ATUR'), {}) || {}; }
+/** null = belum diatur, jadi memakai susunan bawaan. */
+function dasborAtur_(me) { var d = dasborSemua_(); return me.role === 'ADMIN' ? { aku: d.admin || null, anggota: d.anggota || null } : { aku: d.anggota || null }; }
+function apiAturDasbor_(p, me) {
+  if (p.untuk !== 'admin' && p.untuk !== 'anggota') throw galat_('VALIDATION', 'Pilih Dashboard Admin atau anggota.'); var d = dasborSemua_(), siapa = p.untuk === 'admin' ? 'Admin' : 'anggota';
+  if (p.bawaan) delete d[p.untuk];
+  else {
+    if (!Array.isArray(p.menu) || !Array.isArray(p.mati)) throw galat_('VALIDATION', 'Pilihan Dashboard tidak terbaca.');
+    d[p.untuk] = { menu: p.menu.filter(function (m, i) { return DASBOR_MENU.indexOf(m) > -1 && p.menu.indexOf(m) === i; }), mati: DASBOR_BAGIAN.filter(function (b) { return p.mati.indexOf(b) > -1; }) };
+  }
+  simpanSetelan_({ DASBOR_ATUR: Object.keys(d).length ? JSON.stringify(d) : '' }); log_(me, 'PENGATURAN', 'Atur Dashboard', p.bawaan ? 'Mengembalikan Dashboard ' + siapa + ' ke bawaan' : 'Dashboard ' + siapa + ': ' + d[p.untuk].menu.length + ' menu' + (d[p.untuk].mati.length ? ', bagian yang dimatikan: ' + d[p.untuk].mati.join(', ') : '')); return dasborAtur_(me);
 }
 
 /* ------------------------------------------------------------ warna aplikasi dan hiasan hari besar */
@@ -4732,8 +4804,12 @@ GAS.jalan(function (A) {
   /* ------ Sandi anggota yang bisa dilihat Admin (setelah PIN), dan isi awal Scan Dokumen dengan surat rekaan. */
   A.kunci(function () {
     var me = A.lengkapiMe({ id: 'USR-ADMIN', nama: 'Admin Posko', role: 'ADMIN', regu: '' }); A.DB.all('USERS').forEach(function (u) { if (u.role !== 'ADMIN') A.simpanSandi(u, 'demo1234'); }); A.popup('BNR-DEMO1', 'masuk');
+    var simpan = function (awal, siapa) { return function (d, i) { A.scanSimpan({ id: awal + i, judul: d[0], folder: d[1], nama: d[0] + '.' + d[2], ukuran: Math.floor(d[3].length * 3 / 4) - (/==$/.test(d[3]) ? 2 : /=$/.test(d[3]) ? 1 : 0), data: d[3], halaman: d[4], asal: d[5] }, siapa); }; };
     [['fld-demo-01', 'Surat Masuk'], ['fld-demo-02', 'Kwitansi']].forEach(function (f) { A.scanFolder({ id: f[0], nama: f[1] }, me); });
-    [['Surat undangan apel gabungan', 'fld-demo-01', 'pdf', SCAN_CONTOH.surat, 3, 'scan'], ['Daftar nama peserta latihan', 'fld-demo-01', 'pdf', SCAN_CONTOH.daftar, 2, 'unggah'], ['Surat tugas latihan', '', 'docx', SCAN_CONTOH.word, 1, 'unggah']].forEach(function (d, i) { A.scanSimpan({ id: 'scn-demo-000' + i, judul: d[0], folder: d[1], nama: d[0] + '.' + d[2], ukuran: Math.floor(d[3].length * 3 / 4) - (/==$/.test(d[3]) ? 2 : /=$/.test(d[3]) ? 1 : 0), data: d[3], halaman: d[4], asal: d[5] }, me); });
+    [['Surat undangan apel gabungan', 'fld-demo-01', 'pdf', SCAN_CONTOH.surat, 3, 'scan'], ['Daftar nama peserta latihan', 'fld-demo-01', 'pdf', SCAN_CONTOH.daftar, 2, 'unggah'], ['Surat tugas latihan', '', 'docx', SCAN_CONTOH.word, 1, 'unggah']].forEach(simpan('scn-demo-000', me));
+    /* Dua anggota diizinkan memakai Scan Dokumen, supaya Folder Anggota di akun Admin ada isinya. */
+    A.simpanSetelan({ SCAN_ANGGOTA: 'USR-ANDI,USR-BUDI' }); var andi = A.lengkapiMe({ id: 'USR-ANDI', nama: 'Andi Pratama', role: 'ANGGOTA', regu: 'Regu A' }); A.scanFolder({ id: 'fld-demo-03', nama: 'Surat Tugas' }, andi);
+    [['Surat undangan latihan', 'fld-demo-03', 'pdf', SCAN_CONTOH.surat, 3, 'scan'], ['Daftar hadir latihan', '', 'pdf', SCAN_CONTOH.daftar, 2, 'scan']].forEach(simpan('scn-demo-010', andi));
   });
   A.kunci(function () {
     var K = A.genContoh(), me = A.lengkapiMe({ id: 'USR-ADMIN', nama: 'Admin Posko', role: 'ADMIN', regu: '' }), a = K.rhk.filter(function (r) { return r.jab.indexOf('operator') > -1; }), ambil = function (j, n) { return a.filter(function (r) { return r.jenis === j; }).slice(0, n); }, tw = th + '-T' + Math.ceil(Number(hari.slice(5, 7)) / 3), aw = tw.slice(6) * 3 - 2, lp = A.genData({ uid: 'USR-ANDI', dari: th + '-' + P(aw) + '-01', sampai: hari }, me), per = {};
