@@ -22,7 +22,7 @@ Halaman.bersama = {
   },
   isi: function (c) {
     var s = this, st = c.st, kata = (st.cari || '').toLowerCase().trim().split(/\s+/), a = c.d.rows.filter(function (r) { var t = (r.j + ' ' + r.n + ' ' + r.k).toLowerCase(); return (!st.kel || r.k === st.kel) && kata.every(function (w) { return t.indexOf(w) > -1; }); }), n = st.n || s.PER; c.tampil = a;
-    if (!a.length) return '<div class="kartu kosong" style="margin-top:14px">' + ik('folder_open') + (c.d.rows.length ? '<b>Tidak ada dokumen yang cocok</b>Ganti kata pencarian atau kelompoknya.' : '<b>Belum ada dokumen bersama</b>' + (Sesi.me.role === 'ADMIN' ? 'Unggah SOP, SK, atau formulir. Semua anggota langsung bisa membuka dan mengunduhnya.' : 'Dokumen muncul di sini setelah diunggah Admin.')) + '</div>';
+    if (!a.length) return '<div class="kartu kosong" style="margin-top:14px">' + Adegan.kosong(c.d.rows.length ? 'cari' : 'map', 'folder_open') + (c.d.rows.length ? '<b>Tidak ada dokumen yang cocok</b>Ganti kata pencarian atau kelompoknya.' : '<b>Belum ada dokumen bersama</b>' + (Sesi.me.role === 'ADMIN' ? 'Unggah SOP, SK, atau formulir. Semua anggota langsung bisa membuka dan mengunduhnya.' : 'Dokumen muncul di sini setelah diunggah Admin.')) + '</div>';
     return '<div class="bk-g">' + a.slice(0, n).map(s.baris).join('') + '</div>' + (a.length > n ? '<div class="lagi-b"><button class="btn garis" data-a="lagi">' + ik('down') + 'Tampilkan ' + Math.min(s.PER, a.length - n) + ' lagi</button></div>' : '');
   },
   render: function (c) {

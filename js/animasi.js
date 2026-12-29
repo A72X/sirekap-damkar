@@ -67,13 +67,15 @@ Adegan.urut = ['truk', 'hidran', '', 'kapal', 'heli', 'apar', 'tangga', 'kucing'
 /** Setiap kali menunggu, adegannya berganti. */
 Adegan.ganti = function () { return this.urut[this.ke++ % this.urut.length]; };
 /** Isi untuk halaman yang belum punya data. */
-Adegan.siaga = function () { return this.html('ksg', '', 'pos'); };
+Adegan.siaga = function (s) { return this.html('ksg', '', this.S[s] ? s : 'pos'); };
+/** Adegan bila sudah terambil (js/adegan.js), kalau belum ikon biasa. */
+Adegan.kosong = function (s, ikon) { return this.S[s] && !Gerak.hemat() ? this.html('ksg', '', s) : ik(ikon); };
 
 /* ------------------------------------------------------------ jalur truk: datang, memadamkan api kecil, lalu berangkat lagi */
 var Jalur = {
   html: function (k) {
     this.padam = 0; var j = new Date().getHours(), malam = j < 5 || j >= 18, q = Router.seq; if (this.q !== q) { this.q = q; this.t0 = Date.now(); }          // digambar ulang diam-diam: truknya melanjutkan, tidak mulai lagi
-    return '<div class="jln ' + (k || '') + (malam ? ' malam' : '') + '" style="--t:-' + (Date.now() - this.t0) % 16000 + 'ms" aria-hidden="true"><i class="jln-k"></i><svg class="jln-c" viewBox="0 0 60 30">' + (malam ? '<path d="M17 4a10 10 0 1 0 9 14A9 9 0 0 1 17 4Z" fill="#FFF3C4"/><g class="jln-b" fill="#fff"><circle cx="36" cy="8" r="1.300"/><circle cx="48" cy="16" r="1"/><circle cx="43" cy="4" r=".9"/></g>' : '<circle cx="17" cy="14" r="8" fill="#FFD27F"/><path class="jln-a" d="M30 22a5 5 0 0 1 3-9 7 7 0 0 1 13 1 4.500 4.500 0 0 1 2 8Z" fill="#fff" fill-opacity=".55"/>') + '</svg>' +
+    return '<div class="jln ' + (k || '') + (malam ? ' malam' : '') + '" style="--t:-' + (Date.now() - this.t0) % 16000 + 'ms" aria-hidden="true"><i class="jln-k"></i><svg class="jln-c" viewBox="0 0 60 30">' + (malam ? '<path d="M17 4a10 10 0 1 0 9 14A9 9 0 0 1 17 4Z" fill="#FFF3C4"/><g class="jln-b" fill="#fff"><circle cx="36" cy="8" r="1.300"/><circle cx="48" cy="16" r="1"/><circle cx="43" cy="4" r=".9"/></g>' : '<circle cx="17" cy="14" r="8" fill="#FFD27F"/><path class="jln-a" d="M30 22a5 5 0 0 1 3-9 7 7 0 0 1 13 1 4.500 4.500 0 0 1 2 8Z" fill="#fff" fill-opacity=".55"/>') + '</svg>' + (this.tambah ? this.tambah(malam) : '') +
       '<div class="jln-api jln-n"><svg viewBox="0 0 40 46">' + API_K + '</svg></div><svg class="jln-u" viewBox="0 0 40 46" fill="#fff"><circle cx="13" cy="32" r="5"/><circle cx="23" cy="26" r="7"/><circle cx="31" cy="34" r="4.500"/></svg>' +
       '<div class="jln-t"><svg viewBox="0 0 200 96" fill="none">' + TRUK + '<g class="jln-air"><path class="ad-air a1" d="M147 16C190 -14 250 6 286 66" stroke="#8ED2FF" stroke-width="7" stroke-linecap="round"/><path class="ad-air a2" d="M147 17C188 -6 244 12 276 70" stroke="#fff" stroke-width="3.500" stroke-linecap="round"/></g></svg></div><i class="jln-g"></i>' + (bacaL('jln_tahu', 0) || Gerak.hemat() ? '' : '<b class="jln-h">Ketuk jalan ini</b>') + '</div>';
   },

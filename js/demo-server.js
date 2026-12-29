@@ -163,7 +163,7 @@ var GAS=(function(SpreadsheetApp,DriveApp,DocumentApp,SlidesApp,MimeType,Propert
    daftar kejadian notifikasi, dan sumber kontak CRM.
    TIDAK ada rahasia di berkas ini. Semua rahasia ada di Script Properties.
    ========================================================================== */
-var APP_VERSI = '3.23.0';
+var APP_VERSI = '3.24.0';
 var APP_NAMA = 'SIREKAP DAMKAR';
 var SESI_JAM = 72;                       // masa berlaku sesi biasa, 3 hari
 var SESI_INGAT_HARI = 30;                // masa berlaku bila "Ingat saya" dicentang; diperpanjang otomatis selama dipakai
@@ -2651,7 +2651,7 @@ function siapkanFolderAkun_(maks, ms) {
 
 /* ######## Scan.gs ######## */
 /* ==========================================================================
-   Scan.gs — penyimpanan menu Scan Dokumen. (v3.22, izin dan folder per anggota v3.23)
+   Scan.gs — penyimpanan menu Scan Dokumen. (v3.22, izin dan folder per anggota v3.23, hasil edit v3.24)
    Hasil scan dan hasil alat PDF dibuat di HP atau laptop, lalu disimpan ke sini, tersusun dalam folder.
    - Admin: SIREKAP DAMKAR / Scan Dokumen / nama folder. Dipakai bersama semua akun Admin.
    - Anggota yang diizinkan Admin: SIREKAP DAMKAR / Scan Dokumen Anggota / nama anggota / nama folder.
@@ -2724,13 +2724,16 @@ function gantiNamaScan_(u) { var f = folderHidup_(prop_('FD_SA_' + u.id_user)); 
 function namaDrive_(s) { return String(s).replace(/[\\\/:*?"<>|]/g, '-').trim() || 'Folder'; }
 function judulScan_(p) { wajib_(p, { judul: 'Nama dokumen' }); return bersih_(p.judul, 120).replace(/\s+/g, ' '); }
 
+/** p.ganti = ID dokumen lama: hasil edit menggantikannya, berkas lamanya masuk ke Sampah Google Drive. (v3.24) */
 function apiScanSimpan_(p, me) {
-  var id = berkasId_(p.id), aku = akuScan_(me), ada = DB.get('SCAN_BERKAS', id); if (ada) { if (pemilikScan_(id) !== aku) throw galat_('VALIDATION', 'ID dokumen sudah dipakai.'); return ringkasScan_(ada); }          // permintaan yang diulang tidak menggandakan dokumen
-  var judul = judulScan_(p), fd = folderScanSah_(p.folder, aku), b = terimaBerkas_(p, id, me), file = simpanBerkas_(driveScan_(fd, aku), b, judul);
+  var id = berkasId_(p.id), aku = akuScan_(me), ada = DB.get('SCAN_BERKAS', id); if (ada) { if (pemilikScan_(id) !== aku && !(p.ganti && lihatScan_(id, me))) throw galat_('VALIDATION', 'ID dokumen sudah dipakai.'); return ringkasScan_(ada); }          // permintaan yang diulang tidak menggandakan dokumen
+  var lama = p.ganti ? scan_(p.ganti, me) : null; if (lama) aku = pemilikScan_(lama.id);          // p.ganti: hasil edit menggantikan dokumen ini, pemilik dan foldernya tetap
+  var judul = judulScan_(p), fd = lama ? lama.id_folder : folderScanSah_(p.folder, aku), b = terimaBerkas_(p, id, me), file = simpanBerkas_(driveScan_(fd, aku), b, judul);
   return kunci_(function () {
     var dobel = DB.get('SCAN_BERKAS', id); if (dobel) { file.setTrashed(true); return ringkasScan_(dobel); }
-    var r = { id: id, id_folder: folderScanSah_(fd, aku), judul: judul, nama_file: b.nama, ext: b.ext, ukuran: b.bytes.length, halaman: Math.max(0, Math.min(9999, Math.floor(Number(p.halaman) || 0))), asal: SCAN_ASAL.indexOf(p.asal) > -1 ? p.asal : 'unggah', sidik: b.sidik, drive_file_id: file.getId(), drive_url: file.getUrl(), dibuat: nowIso_(), diubah: '', oleh: me.nama };
-    catatMilik_(id, aku); DB.insert('SCAN_BERKAS', [r]); log_(me, 'UNGGAH', judul, 'Menyimpan ' + BERKAS_JENIS[b.ext][0] + ' ke Scan Dokumen'); return ringkasScan_(r);
+    var r = { id: id, id_folder: folderScanSah_(fd, aku), judul: judul, nama_file: b.nama, ext: b.ext, ukuran: b.bytes.length, halaman: Math.max(0, Math.min(9999, Math.floor(Number(p.halaman) || 0))), asal: lama ? lama.asal : SCAN_ASAL.indexOf(p.asal) > -1 ? p.asal : 'unggah', sidik: b.sidik, drive_file_id: file.getId(), drive_url: file.getUrl(), dibuat: nowIso_(), diubah: '', oleh: me.nama };
+    catatMilik_(id, aku); DB.insert('SCAN_BERKAS', [r]);
+    if (lama && DB.get('SCAN_BERKAS', lama.id)) { var siapa = milikSiapa_(lama.id, me); buangScan_([lama], me, ''); log_(me, 'UBAH', judul, 'Mengedit isi dokumen di Scan Dokumen' + siapa); } else log_(me, 'UNGGAH', judul, 'Menyimpan ' + BERKAS_JENIS[b.ext][0] + ' ke Scan Dokumen'); return ringkasScan_(r);
   });
 }
 /** Ganti nama, pindah folder, atau keduanya. p.ids: memindahkan beberapa dokumen sekaligus. */
@@ -2835,14 +2838,21 @@ function apiAksesSimpan_(p, me) {
 /* ------------------------------------------------------------ LONCENG & LOG */
 function dibacaSampai_(me) { var u = DB.get('USERS', me.id); return u ? u.notif_dibaca_sampai || '' : ''; }
 /** Pemberitahuan "belum dicentang" hanya untuk Admin, karena hanya Admin yang bisa mencentang. */
-function notifSaya_(me) { return DB.all('NOTIFIKASI').filter(function (n) { return n.jenis !== 'SKP_LAPOR' || me.role === 'ADMIN'; }); }
+function notifSaya_(me, mentah) { var a = DB.all('NOTIFIKASI').filter(function (n) { return n.jenis !== 'SKP_LAPOR' || me.role === 'ADMIN'; }); return mentah ? a : namaiNotif_(a.slice(-200)); }
+/** Laporan baru diberi nama pelapornya, untuk ditampilkan. Namanya diambil saat dibaca, jadi pemberitahuan lama ikut bernama dan mengikuti nama akunnya yang sekarang.
+    Yang dibuatkan orang lain disebut keduanya. Akunnya sudah dihapus: judulnya tetap "Laporan Baru". */
+function namaiNotif_(a) {
+  var nm = null; return a.map(function (n) {
+    if (n.jenis !== 'LAPORAN_BARU' || !n.id_user_terkait) return n; nm = nm || namaUser_(); var x = nm[n.id_user_terkait], id = laporanDi_(n.tautan), s = id && DB.get('SALINAN', id), o = s && s.oleh !== n.id_user_terkait && nm[s.oleh];
+    return x ? Object.assign({}, n, { judul: o ? o + ' membuat laporan untuk ' + x : x + ' mengirim laporan' }) : n; });
+}
 /** Belum dibaca = sesudah terakhir kali semuanya ditandai, dan belum dibuka satu per satu. Hasil: fungsi(pemberitahuan) -> ya atau tidak. */
 function penandaBaru_(me) { var s = dibacaSampai_(me), r = DB.get('NOTIF_BACA', me.id), d = {}; String(r ? r.ids : '').split(',').forEach(function (id) { d[id] = 1; }); return function (n) { return n.waktu > s && !d[n.id]; }; }
-function jumlahBelumDibaca_(me) { return notifSaya_(me).slice(-500).filter(penandaBaru_(me)).length; }
+function jumlahBelumDibaca_(me) { return notifSaya_(me, true).slice(-500).filter(penandaBaru_(me)).length; }
 function bacaSemuaNotif_(me) { if (me.id === 'DARURAT') return; DB.update('USERS', me.id, { notif_dibaca_sampai: nowIso_() }); if (DB.get('NOTIF_BACA', me.id)) DB.update('NOTIF_BACA', me.id, { ids: '' }); }
 /** Pemberitahuan yang cocok ditandai dibaca, hanya untuk orang ini. Ditulis diam-diam supaya aplikasi anggota lain tidak memuat ulang. */
 function bacaNotif_(me, cocok) {
-  if (me.id === 'DARURAT' || me.akses.log === 'tidak') return 0; var a = notifSaya_(me), baru = penandaBaru_(me), kena = a.filter(function (n) { return baru(n) && cocok(n); }).map(function (n) { return n.id; }); if (!kena.length) return 0;
+  if (me.id === 'DARURAT' || me.akses.log === 'tidak') return 0; var a = notifSaya_(me, true), baru = penandaBaru_(me), kena = a.filter(function (n) { return baru(n) && cocok(n); }).map(function (n) { return n.id; }); if (!kena.length) return 0;
   var r = DB.get('NOTIF_BACA', me.id), s = dibacaSampai_(me), hidup = {}; a.forEach(function (n) { if (n.waktu > s) hidup[n.id] = 1; });
   var ids = String(r ? r.ids : '').split(',').filter(function (id) { return hidup[id]; }).concat(kena).join(',');          // yang sudah lewat atau terhapus dibuang, jadi daftarnya tidak terus memanjang
   if (r) DB.update('NOTIF_BACA', me.id, { ids: ids }, true); else DB.insert('NOTIF_BACA', [{ id_user: me.id, ids: ids }], true); _BACAAN = me.id; return kena.length;
@@ -2850,12 +2860,12 @@ function bacaNotif_(me, cocok) {
 function laporanDi_(tautan) { var x = /=(KGT-[\w-]+)/.exec(tautan || ''); return x ? x[1] : ''; }
 /** ID laporan yang pemberitahuannya belum dibaca (satu kali untuk tiap pemberitahuan). HP memakainya untuk mengurangi angka lonceng saat laporannya dibuka. */
 function laporanBelum_(me) {
-  var a = me.akses.log === 'tidak' ? [] : notifSaya_(me).slice(-500).filter(penandaBaru_(me)).map(function (n) { return laporanDi_(n.tautan); }).filter(String).slice(-200);
+  var a = me.akses.log === 'tidak' ? [] : notifSaya_(me, true).slice(-500).filter(penandaBaru_(me)).map(function (n) { return laporanDi_(n.tautan); }).filter(String).slice(-200);
   return a.concat(bagianSaya_(me).filter(function (b) { return b.dibaca !== 'YA' && laporanHidup_(b.id_kegiatan); }).map(function (b) { return b.id_kegiatan; }), kabarSalinan_(me).filter(function (r) { return r.dibaca !== 'YA'; }).map(function (r) { return r.id_kegiatan; }));
 }
 function apiNotifList_(p, me) {
   var s = dibacaSampai_(me), baru = penandaBaru_(me);
-  return { sampai: s, rows: notifSaya_(me).slice(-200).reverse().map(function (n) { return { id: n.id, waktu: n.waktu, jenis: n.jenis, judul: n.judul, pesan: n.pesan, tautan: n.tautan, baru: baru(n) }; }) };
+  return { sampai: s, rows: notifSaya_(me).reverse().map(function (n) { return { id: n.id, waktu: n.waktu, jenis: n.jenis, judul: n.judul, pesan: n.pesan, tautan: n.tautan, baru: baru(n) }; }) };
 }
 function apiLogList_(p) {
   var kini = tahunIni_(), dari = p.dari || '', sampai = p.sampai ? p.sampai + ' 99' : '9', th = [], a = Number((dari || kini).slice(0, 4)), out = [], per = 40, hal = Math.max(Number(p.halaman) || 1, 1), cari = lower_(p.cari);
@@ -4782,7 +4792,7 @@ GAS.jalan(function (A) {
     if (kos.ANDI) try { A.skpLapor({ periode: bl, hari: kos.ANDI, pesan: '' }, A.lengkapiMe({ id: 'USR-ANDI', nama: 'Andi Pratama', role: 'ANGGOTA', regu: '' })); A.skpBalas({ id: 'USR-ANDI', periode: bl, pesan: 'Masih kurang laporan' }, A.lengkapiMe({ id: 'USR-ADMIN', nama: 'Admin Posko', role: 'ADMIN', regu: '' })); } catch (e) { }
     /* Dua perangkat contoh per akun, supaya daftar "Perangkat yang masuk" di demo ada isinya. */
     D.insert('PERANGKAT', [].concat.apply([], D.all('USERS').map(function (u) { return [['contoh-laptop', 'Komputer Windows · Chrome', 5, 1], ['contoh-iphone', 'iPhone · Safari', 12, 3]].map(function (x) { var j = 864e5, now = Date.now(); return { id_user: u.id_user, alat: x[0], nama: x[1], masuk: now - x[2] * j, terakhir: now - x[3] * j, sejak: now - x[2] * j, ingat: 'YA' }; }); })), true);
-    D.insert('NOTIFIKASI', [['LAPORAN_BARU', 'Laporan Baru', 'Regu C - Evakuasi ular dari saluran air sekolah', 1500, 'daftar'], ['DRIVE_PENUH', 'Penyimpanan Drive Hampir Penuh', '88% dari 15 GB', 130, 'arsip'], ['PDF_DRIVE', 'PDF Terkirim ke Drive', 'SKP Andi Pratama bulan ini', 62, 'arsip'], ['UNGGAH_GAGAL', 'Unggah Gagal Berulang', '3 foto tertunda - Andi Pratama', 18, 'daftar'], ['LAPORAN_BARU', 'Laporan Baru', akh.regu + ' - ' + (akh.uraian.split('.')[0] || akh.jenis_kegiatan), 5, 'pratinjau?id=' + akh.id_kegiatan]].map(function (n, i) { return { id: 'NTF-D' + i, waktu: jam(n[3]), jenis: n[0], judul: n[1], pesan: n[2], tautan: n[4] }; })); D.update('USERS', 'USR-ADMIN', { notif_dibaca_sampai: jam(90) });
+    D.insert('NOTIFIKASI', [['LAPORAN_BARU', 'Laporan Baru', 'Regu C - Evakuasi ular dari saluran air sekolah', 1500, 'daftar', 'USR-HENDRA'], ['DRIVE_PENUH', 'Penyimpanan Drive Hampir Penuh', '88% dari 15 GB', 130, 'arsip'], ['PDF_DRIVE', 'PDF Terkirim ke Drive', 'SKP Andi Pratama bulan ini', 62, 'arsip'], ['UNGGAH_GAGAL', 'Unggah Gagal Berulang', '3 foto tertunda - Andi Pratama', 18, 'daftar'], ['LAPORAN_BARU', 'Laporan Baru', akh.regu + ' - ' + (akh.uraian.split('.')[0] || akh.jenis_kegiatan), 5, 'pratinjau?id=' + akh.id_kegiatan, akh.id_user]].map(function (n, i) { return { id: 'NTF-D' + i, waktu: jam(n[3]), jenis: n[0], judul: n[1], pesan: n[2], tautan: n[4], id_user_terkait: n[5] || '' }; })); D.update('USERS', 'USR-ADMIN', { notif_dibaca_sampai: jam(90) });
     var LG = [['ANDI', 'LOGIN', '', 'Masuk ke aplikasi', 300], ['ANDI', 'UNGGAH', 'Penanganan pohon tumbang', 'Mengirim laporan Penyelamatan dengan 4 foto', 290], ['BUDI', 'DRIVE', 'Rekap ' + bl, 'Mengirim PDF ke Google Drive', 240], ['ADMIN', 'AKUN', 'Rina Wati', 'Menambahkan anggota baru', 200], ['SITI', 'SALIN', 'Sosialisasi penggunaan APAR untuk siswa', 'Menyalin laporan', 150], ['BUDI', 'HAPUS', 'Patroli malam kawasan pasar', 'Menghapus laporan', 90], ['ADMIN', 'RESET SANDI', 'Rizky Hidayat', 'Mereset sandi anggota', 60], ['SITI', 'LOGOUT', '', 'Keluar dari aplikasi', 30], ['HENDRA', 'LOGIN', '', 'Masuk ke aplikasi', 12]]; D.tambahLog(A.tahun('LOGS', th), LG.map(function (l) { var u = U.filter(function (x) { return x[0] === l[0]; })[0]; return { waktu: jam(l[4]), id_user: 'USR-' + l[0], nama: u[1], aksi: l[1], target: l[2], detail: l[3], perangkat: 'Android · Chrome' }; }));
     var pj = function (id, j, p, u, n, m) { var f = G.DriveApp.createFolder('PDF').createFile(A.Utilities.newBlob('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>', 'application/pdf', n)); return { id_pdf: id, jenis: j, periode: p, id_user: u, drive_file_id: f.getId(), drive_url: f.getUrl(), dibuat: jam(m), nama: n, ukuran: 1900000 + acak(2400000) }; }, bn = function (p) { return ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'][Number(p.slice(5)) - 1] + ' ' + p.slice(0, 4); }, l1 = A.geser(bl, -1);
     var pl = daftar.filter(function (r) { return r.k.id_pdf; }).map(function (r) { var k = r.k, u = D.get('USERS', k.id_user) || {}; return { id_pdf: k.id_pdf, jenis: 'laporan', periode: k.tanggal.slice(0, 7), id_user: k.id_user, drive_file_id: '', drive_url: '', dibuat: k.dibuat, nama: 'Laporan ' + k.jenis_kegiatan + ' - ' + (u.nama || ''), ukuran: 900000 + acak(2400000), id_kegiatan: k.id_kegiatan, oleh: k.id_user }; });          // PDF laporan contoh, berkasnya dipakai bersama

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   scan-olah.js — mata dan tangan menu Scan Dokumen. (v3.22, pencari tepi baru v3.23)
+   scan-olah.js — mata dan tangan menu Scan Dokumen. (v3.22, pencari tepi baru v3.23, edit halaman v3.24)
    Mencari tepi kertas di foto, meluruskan kertas yang miring, lalu membersihkan
    bayangannya. Semua dihitung di perangkat ini, fotonya tidak dikirim ke mana pun.
    Berkas ini juga berjalan sebagai pekerja latar (lihat baris terakhir), supaya
@@ -153,9 +153,17 @@ var ScanOlah = {
     var x0 = q[0][0], y0 = q[0][1], x1 = q[1][0], y1 = q[1][1], x2 = q[2][0], y2 = q[2][1], x3 = q[3][0], y3 = q[3][1], sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3, dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, d = dx1 * dy2 - dx2 * dy1, g = d ? (sx * dy2 - dx2 * sy) / d : 0, h = d ? (dx1 * sy - sx * dy1) / d : 0;
     return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h];
   },
+  /** Masuk sedikit ke dalam, supaya meja di pinggir kertas tidak ikut. */
+  _susut: function (q) { var mx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, my = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4; return q.map(function (p) { return [p[0] + (mx - p[0]) * .006, p[1] + (my - p[1]) * .006]; }); },
+  /** Titik di foto asli (pecahan) ke titik di halaman yang sudah lurus (pecahan), dan sebaliknya. Coretan disimpan menurut foto aslinya, jadi tetap di tempatnya walau sudutnya diatur ulang. */
+  petaHal: function (q) {
+    var M = this._peta(this.penuh(q) ? this.PENUH() : this._susut(q)), a = M[0], b = M[1], c = M[2], d = M[3], e = M[4], f = M[5], g = M[6], h = M[7];
+    var A = e - f * h, B = c * h - b, C = b * f - c * e, D = f * g - d, E = a - c * g, F = c * d - a * f, G = d * h - e * g, H = b * g - a * h, I = a * e - b * d;
+    return { ke: function (p) { var z = G * p[0] + H * p[1] + I; return [(A * p[0] + B * p[1] + C) / z, (D * p[0] + E * p[1] + F) / z]; }, dari: function (p) { var z = g * p[0] + h * p[1] + 1; return [(a * p[0] + b * p[1] + c) / z, (d * p[0] + e * p[1] + f) / z]; } };
+  },
   luruskan: function (s, q, maks) {
-    var W = this.lebar(s), H = this.tinggi(s); if (this.penuh(q)) return this.kecilkan(s, maks); var u = this.ukuran(q, W, H, maks), mx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4, my = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
-    q = q.map(function (p) { return [p[0] + (mx - p[0]) * .006, p[1] + (my - p[1]) * .006]; });          // masuk sedikit, supaya meja di pinggir kertas tidak ikut
+    var W = this.lebar(s), H = this.tinggi(s); if (this.penuh(q)) return this.kecilkan(s, maks); var u = this.ukuran(q, W, H, maks);
+    q = this._susut(q);
     var b = this.kecilkan(s, Math.max(W, H) * Math.min(1, 1.25 * Math.max(u.w / Math.max(1, Math.hypot((q[1][0] - q[0][0]) * W, (q[1][1] - q[0][1]) * H)), u.h / Math.max(1, Math.hypot((q[3][0] - q[0][0]) * W, (q[3][1] - q[0][1]) * H))))), bw = b.width, bh = b.height, xs = q.map(function (p) { return p[0] * bw; }), ys = q.map(function (p) { return p[1] * bh; }), x0 = Math.max(0, Math.floor(Math.min.apply(0, xs)) - 2), y0 = Math.max(0, Math.floor(Math.min.apply(0, ys)) - 2);          // hanya bagian yang berisi kertas yang dibaca, supaya foto 12 MP tidak menghabiskan memori HP
     bw = Math.max(3, Math.min(bw, Math.ceil(Math.max.apply(0, xs)) + 3) - x0); bh = Math.max(3, Math.min(bh, Math.ceil(Math.max.apply(0, ys)) + 3) - y0);
     var A = new Uint32Array(b.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, bw, bh).data.buffer); b.width = b.height = 0; var c = this.kanvas(u.w, u.h), g = c.getContext('2d', { willReadFrequently: true }), D = g.createImageData(u.w, u.h), O = new Uint32Array(D.data.buffer), M = this._peta(q.map(function (p, i) { return [xs[i] - x0, ys[i] - y0]; })), x, y, i = 0;
@@ -195,11 +203,13 @@ var ScanOlah = {
     a = baris(-2); b = baris(-1); e = baris(0); f = baris(1); g = baris(2);
     for (y = 0, i = 0, k = 0; y < h; y++) { for (x = 0; x < w; x++, i++, k += 4) { v = Y[i] - ((a[x] + g[x] + 4 * (b[x] + f[x]) + 6 * e[x]) >> 8); if (v > 4 || v < -4) { r = v > 0 ? v - 4 : v + 4; t = r * kuat; if (t > 70) t = 70; else if (t < -70) t = -70; d[k] += t; d[k + 1] += t; d[k + 2] += t; } } r = a; a = b; b = e; e = f; f = g; B.length = 0; g = baris(y + 3); }
   },
-  /** jenis: cerah, asli, abu, hitam. terang: -100 sampai 100. Kanvasnya diubah langsung. */
-  saring: function (c, jenis, terang) {
-    terang = terang || 0; var w = c.width, h = c.height, g = c.getContext('2d', { willReadFrequently: true }), D = g.getImageData(0, 0, w, h), d = D.data, i = 0, x, y, k, v, T = new Uint8ClampedArray(1024), gm = Math.pow(2, -terang / 80);
-    if (jenis === 'asli') { if (terang) for (v = 0; v < 256; v++) T[v] = Math.pow(v / 255, gm) * 255; if (terang) for (i = 0; i < d.length; i += 4) { d[i] = T[d[i]]; d[i + 1] = T[d[i + 1]]; d[i + 2] = T[d[i + 2]]; } this.tajamkan(d, w, h, .7); g.putImageData(D, 0, 0); return c; }
-    var ht = jenis === 'hitam', lo = ht ? .5 : .16, hi = ht ? .8 : .9; for (v = 0; v < 1024; v++) { k = Math.max(0, Math.min(1, (v / 768 - lo) / (hi - lo))); if (ht) k = k * k * (3 - 2 * k); T[v] = Math.pow(k, gm) * 255; }
+  /** jenis: cerah, asli, abu, hitam. terang dan kontras: -100 sampai 100. tajam: 0 sampai 100, bawaannya 50. Kanvasnya diubah langsung. */
+  saring: function (c, jenis, terang, kontras, tajam) {
+    terang = terang || 0; kontras = kontras || 0; tajam = tajam == null ? 1 : tajam / 50; if (jenis === 'asli' && !terang && !kontras && !tajam) return c;
+    var ko = function (v) { return !kontras ? v : kontras > 0 ? Math.max(0, Math.min(1, .78 + (v - .78) * (1 + kontras / 80))) : 1 - (1 - v) * (1 + kontras / 160); };          // ditambah: tulisan yang samar menjadi gelap; dikurangi: hurufnya memudar. Kertasnya tetap putih
+    var w = c.width, h = c.height, g = c.getContext('2d', { willReadFrequently: true }), D = g.getImageData(0, 0, w, h), d = D.data, i = 0, x, y, k, v, T = new Uint8ClampedArray(1024), gm = Math.pow(2, -terang / 80);
+    if (jenis === 'asli') { if (terang || kontras) { for (v = 0; v < 256; v++) T[v] = ko(Math.pow(v / 255, gm)) * 255; for (i = 0; i < d.length; i += 4) { d[i] = T[d[i]]; d[i + 1] = T[d[i + 1]]; d[i + 2] = T[d[i + 2]]; } } if (tajam) this.tajamkan(d, w, h, .7 * tajam); g.putImageData(D, 0, 0); return c; }
+    var ht = jenis === 'hitam', lo = ht ? .5 : .16, hi = ht ? .8 : .9; for (v = 0; v < 1024; v++) { k = Math.max(0, Math.min(1, (v / 768 - lo) / (hi - lo))); if (ht) k = k * k * (3 - 2 * k); T[v] = ko(Math.pow(k, gm)) * 255; }
     var L = this._latar(d, w, h), nx = L.nx, R = new Float32Array(nx * 3), P, q, a, b, f;
     for (y = 0; y < h; y++) {
       q = Math.min(L.ny - 1.001, y / L.K); a = q | 0; f = q - a; for (k = 0; k < 3; k++) for (x = 0; x < nx; x++) R[k * nx + x] = 768 / (L.B[k][a * nx + x] * (1 - f) + L.B[k][Math.min(L.ny - 1, a + 1) * nx + x] * f);
@@ -209,10 +219,56 @@ var ScanOlah = {
         else { v = .3 * r1 + .59 * g1 + .11 * b1; d[i] = d[i + 1] = d[i + 2] = T[v > 1023 ? 1023 : v | 0]; }
       }
     }
-    if (!ht) this.tajamkan(d, w, h, .9); g.putImageData(D, 0, 0); return c;
+    if (!ht && tajam) this.tajamkan(d, w, h, .9 * tajam); g.putImageData(D, 0, 0); return c;
   },
-  /** Satu halaman jadi: dipotong menurut sudutnya, diputar, dibersihkan. */
-  jadikan: function (foto, h, maks) { return this.saring(this.putar(this.luruskan(foto, h.q, maks), h.r), h.f, h.t); }
+
+  /* ---------------------------------------------------------- edit halaman (v3.24)
+     h.k  = potongan [kiri, atas, kanan, bawah], pecahan halaman sesudah diputar.   h.m = kemiringan yang dikoreksi (derajat).
+     h.kt = kontras, h.tj = ketajaman.                                              h.rp = lebar pinggir yang dibersihkan (pecahan sisi terpanjang).
+     h.tb = coretan: {j:'n', u: tebal, p:[titik]} noda yang dihapus, {j:'t', w: 0 hitam | 1 warna kertas, p:[4 titik]} bagian yang ditutup. Titiknya pecahan foto asli. */
+  /** Potongan ikut berputar n kali 90 derajat ke kanan. */
+  putarK: function (k, n) { if (!k) return k; k = k.slice(); for (n = ((n % 4) + 4) % 4; n > 0; n--) k = [1 - k[3], k[0], 1 - k[1], k[2]]; return k; },
+  /** Warna kertas di tiap bagian, tanpa menghitung bagian yang akan ditambal (m: titik topeng). Mengembalikan kanvas kecil, satu titik per petak. */
+  _kertas: function (d, w, h, m, K) {
+    var nx = Math.ceil(w / K), ny = Math.ceil(h / K), n = nx * ny, B = new Float32Array(n * 3), S = new Uint8Array(n), Y = new Float32Array(n), i, j, k, x, y, v, a, c = this.kanvas(nx, ny), g = c.getContext('2d'), D = g.createImageData(nx, ny);
+    for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) {
+      var H = [new Uint16Array(256), new Uint16Array(256), new Uint16Array(256)], ada = 0, xb = Math.min(w, (i + 1) * K), yb = Math.min(h, (j + 1) * K), e = j * nx + i; for (y = j * K; y < yb; y++) for (x = i * K; x < xb; x++) { k = (y * w + x) * 4; if (m && m[k + 3] > 20) continue; H[0][d[k]]++; H[1][d[k + 1]]++; H[2][d[k + 2]]++; ada++; }
+      if (ada < K * K * .2) continue; for (k = 0; k < 3; k++) { a = 0; for (v = 255; v > 0; v--) { a += H[k][v]; if (a >= ada * .4) break; } B[e * 3 + k] = v; } S[e] = 1; Y[e] = B[e * 3] + B[e * 3 + 1] + B[e * 3 + 2];
+    }
+    var U = Array.prototype.filter.call(Y, function (z, i) { return S[i]; }).sort(function (a, b) { return a - b; }), u = U.length ? U[Math.floor(U.length * .75)] : 765, sisa = 0; for (i = 0; i < n; i++) { if (S[i] && Y[i] < u * .72) S[i] = 0; sisa += S[i]; }
+    if (!sisa) { B.fill(255); S.fill(1); }
+    for (var kosong = true, z = 0; kosong && z < nx + ny; z++) { kosong = false; var S2 = Uint8Array.from(S); for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) { if (S[j * nx + i]) continue; var s0 = [0, 0, 0], n0 = 0; for (y = Math.max(0, j - 1); y <= Math.min(ny - 1, j + 1); y++) for (x = Math.max(0, i - 1); x <= Math.min(nx - 1, i + 1); x++) { a = y * nx + x; if (S[a]) { s0[0] += B[a * 3]; s0[1] += B[a * 3 + 1]; s0[2] += B[a * 3 + 2]; n0++; } } if (n0) { a = j * nx + i; for (k = 0; k < 3; k++) B[a * 3 + k] = s0[k] / n0; S2[a] = 1; } else kosong = true; } S = S2; }
+    for (i = 0; i < n; i++) { for (k = 0; k < 3; k++) D.data[i * 4 + k] = B[i * 3 + k] > 249 ? 255 : B[i * 3 + k]; D.data[i * 4 + 3] = 255; } g.putImageData(D, 0, 0); return c;
+  },
+  /** Jalur satu coretan pada kanvas selebar w dan setinggi t. */
+  _coret: function (g, b, P, w, t) { var a = b.p.map(function (p) { p = P.ke(p); return [p[0] * w, p[1] * t]; }); g.beginPath(); a.forEach(function (p, i) { g[i ? 'lineTo' : 'moveTo'](p[0], p[1]); }); if (b.j === 't') { g.closePath(); g.fill(); } else { if (a.length === 1) g.lineTo(a[0][0] + .01, a[0][1]); g.lineCap = g.lineJoin = 'round'; g.lineWidth = b.u * Math.max(w, t); g.stroke(); } return a; },
+  _pinggir: function (g, rp, w, t) { var z = Math.round(rp * Math.max(w, t)); g.beginPath(); g.rect(0, 0, w, t); g.rect(z, z, w - 2 * z, t - 2 * z); g.fill('evenodd'); },
+  /** Noda dan pinggir diganti warna kertas di sekitarnya, lalu bagian rahasia ditutup rapat. */
+  tambal: function (c, h) {
+    var a = h.tb || [], rp = h.rp || 0; if (!a.length && !rp) return c; var s = this, w = c.width, t = c.height, g = c.getContext('2d', { willReadFrequently: true }), P = s.petaHal(h.q), halus = a.filter(function (b) { return b.j === 'n' || b.w; });
+    if (halus.length || rp) {
+      var k = s.kecilkan(c, 640), z = k.width / w, m = s.kanvas(k.width, k.height), mg = m.getContext('2d', { willReadFrequently: true }), K = Math.max(8, Math.round(Math.max(k.width, k.height) / 48)); halus.forEach(function (b) { s._coret(mg, b.j === 'n' ? { j: 'n', p: b.p, u: b.u + .008 } : b, P, m.width, m.height); if (b.w) { mg.lineWidth = 5; mg.stroke(); } }); if (rp) s._pinggir(mg, rp, m.width, m.height);
+      var N = s._kertas(s._titik(k).data, k.width, k.height, s._titik(m).data, K), kena = function (g, x, y, u) { g.imageSmoothingEnabled = true; g.drawImage(N, -x * u, -y * u, N.width * K / z * u, N.height * K / z * u); }; k.width = k.height = m.width = m.height = 0;
+      if (rp) { g.save(); var r = Math.round(rp * Math.max(w, t)); g.beginPath(); g.rect(0, 0, w, t); g.rect(r, r, w - 2 * r, t - 2 * r); g.clip('evenodd'); kena(g, 0, 0, 1); g.restore(); }
+      halus.forEach(function (b) {
+        var q = b.p.map(P.ke), e = b.j === 'n' ? b.u * Math.max(w, t) / 2 + 2 : 1, xs = q.map(function (p) { return p[0] * w; }), ys = q.map(function (p) { return p[1] * t; }), x0 = Math.max(0, Math.floor(Math.min.apply(0, xs) - e)), y0 = Math.max(0, Math.floor(Math.min.apply(0, ys) - e)), x1 = Math.min(w, Math.ceil(Math.max.apply(0, xs) + e)), y1 = Math.min(t, Math.ceil(Math.max.apply(0, ys) + e)); if (x1 <= x0 || y1 <= y0) return;
+        var u = Math.min(1, Math.sqrt(4e6 / ((x1 - x0) * (y1 - y0)))), l = s.kanvas((x1 - x0) * u, (y1 - y0) * u), lg = l.getContext('2d'); lg.save(); lg.scale(u, u); lg.translate(-x0, -y0); s._coret(lg, b, P, w, t); lg.restore(); lg.globalCompositeOperation = 'source-in'; kena(lg, x0, y0, u); g.drawImage(l, x0, y0, x1 - x0, y1 - y0); l.width = l.height = 0;
+      }); N.width = N.height = 0;
+    }
+    g.fillStyle = '#000'; a.forEach(function (b) { if (b.j === 't' && !b.w) s._coret(g, b, P, w, t); }); return c;
+  },
+  /** Warna kertas secara umum, untuk mengisi pojok yang kosong setelah halamannya diluruskan. */
+  _warna: function (c) { var k = this.kecilkan(c, 80), d = this._titik(k).data, a = [], i; for (i = 0; i < d.length; i += 4) a.push([d[i] + d[i + 1] + d[i + 2], i]); a.sort(function (x, y) { return x[0] - y[0]; }); i = a[Math.floor(a.length * .7)][1]; k.width = k.height = 0; return Math.min(d[i], d[i + 1], d[i + 2]) > 246 ? '#fff' : 'rgb(' + d[i] + ',' + d[i + 1] + ',' + d[i + 2] + ')'; },
+  /** Memutar, meluruskan, dan memotong. Tanpa kemiringan, titik gambarnya tidak berubah sama sekali. */
+  bingkai: function (c, h) {
+    var r = h.r || 0, m = h.m || 0, k = h.k; if (!m && !k) return this.putar(c, r); var W = r % 2 ? c.height : c.width, H = r % 2 ? c.width : c.height; k = k || [0, 0, 1, 1]; var x = Math.round(k[0] * W), y = Math.round(k[1] * H), o = this.kanvas(Math.max(8, Math.round(k[2] * W) - x), Math.max(8, Math.round(k[3] * H) - y)), g = o.getContext('2d', { willReadFrequently: true });
+    if (m) { g.fillStyle = this._warna(c); g.fillRect(0, 0, o.width, o.height); g.imageSmoothingQuality = 'high'; } g.translate(W / 2 - x, H / 2 - y); g.rotate((r * 90 + m) * Math.PI / 180); g.drawImage(c, -c.width / 2, -c.height / 2); c.width = c.height = 0; return o;
+  },
+  /** Satu halaman jadi: dipotong menurut sudutnya, dibersihkan, ditambal, diputar, lalu dipotong. Potongannya tetap setajam mungkin. */
+  jadikan: function (foto, h, maks) {
+    var k = h.k, z = k ? Math.min(Math.max(4400, maks), maks / Math.max(k[2] - k[0], k[3] - k[1])) : maks; if (!k && !h.m && !h.rp && !(h.tb && h.tb.length)) return this.saring(this.putar(this.luruskan(foto, h.q, maks), h.r), h.f, h.t, h.kt, h.tj);
+    return this.bingkai(this.tambal(this.saring(this.luruskan(foto, h.q, z), h.f, h.t, h.kt, h.tj), h), h);
+  }
 };
 /* Sebagai pekerja latar: menerima titik gambar kamera, membalas sudut kertasnya. */
 if (typeof document === 'undefined' && typeof self !== 'undefined') self.onmessage = function (e) { var d = e.data, h = null; try { h = ScanOlah.hitung({ width: d.w, height: d.h, data: new Uint8ClampedArray(d.b) }); } catch (x) { } self.postMessage(h ? { q: ScanOlah._pecahan(h.q, d.w, d.h), skor: h.skor } : null); };
