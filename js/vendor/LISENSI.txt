@@ -8,3 +8,7 @@ pdfjs-font/              Huruf cadangan PDF.js: Foxit dan Liberation Sans (lisen
 docx-preview.min.js      docx-preview 0.4.1, Volodymyr Baydalka (Apache 2.0)
 jszip.min.js             JSZip 3.10.2 (MIT)
 sheetjs.min.js           SheetJS Community Edition 0.20.3 (Apache 2.0). Versi 0.20.2 ke atas sudah menutup celah keamanan versi lama
+fontkit.min.js           @pdf-lib/fontkit 1.1.1 (MIT)
+tesseract/               Tesseract.js 6.0.1 dan tesseract.js-core 6.1.2 (Apache 2.0), data bahasa Indonesia tessdata_best (Apache 2.0)
+huruf/                   SPDF Sans, Serif, Mono: diambil dari Liberation 2.1.5. SPDF Karlo: diambil dari Carlito 1.104.
+                         Hanya berisi huruf Latin dan namanya diganti sesuai aturan lisensinya (SIL Open Font License 1.1, lihat huruf/OFL.txt)

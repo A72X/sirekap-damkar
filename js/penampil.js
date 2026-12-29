@@ -26,6 +26,14 @@ var Penampil = {
   lebar: function (w) { return Math.max(200, w.clientWidth - (matchMedia('(min-width:700px)').matches ? 40 : 16)); },
 
   /* ---------------------------------------------------------- PDF: tiap halaman digambar saat akan terlihat */
+  pdfjs: function () { var s = this; return this._pdfjs = this._pdfjs || import('./vendor/pdfjs.min.js').then(function (m) { m.GlobalWorkerOptions.workerSrc = new URL('js/vendor/pdfjs.worker.min.js', document.baseURI).href; return m; }).catch(function (e) { s._pdfjs = null; throw e; }); },
+  /** Dokumen PDF.js dari isi berkas. Dipakai juga oleh menu Scan Dokumen dan alat PDF. */
+  dokPdf: function (u) {
+    return this.pdfjs().then(function (m) {
+      // isEvalSupported dimatikan: PDF tidak boleh menjalankan kode. Huruf cadangan dipakai bila PDF tidak menyertakan hurufnya.
+      return m.getDocument({ data: u.slice(), isEvalSupported: false, enableXfa: false, useSystemFonts: !/Android|Linux/.test(navigator.userAgent), standardFontDataUrl: new URL('js/vendor/pdfjs-font/', document.baseURI).href }).promise;
+    });
+  },
   pdf: function (w, u, o) {
     var s = this, hal = [], dok = null, z = 1, mati = false, antre = [], jalan = null, mata = null, tunda = 0, kini = 0;
     var ukur = function (h) { var l = Math.round(Math.min(s.lebar(w), 980) * z); h.el.style.width = l + 'px'; h.el.style.height = Math.round(l * h.r) + 'px'; h.l = l; };
@@ -42,11 +50,7 @@ var Penampil = {
     };
     var lepas = function (h) { var c = h.el.querySelector('canvas'); if (c) { c.width = c.height = 0; } h.el.textContent = ''; h.jadi = 0; h.el.classList.remove('siap'); };
     var posisi = function () { if (mati || !hal.length) return; var y = w.scrollTop + w.clientHeight * .4, n = 1; for (var i = 0; i < hal.length && hal[i].el.offsetTop <= y; i++) n = i + 1; if (n !== kini) { kini = n; o.info('Hal. ' + n + ' dari ' + hal.length); } };
-    var mod = this._pdfjs = this._pdfjs || import('./vendor/pdfjs.min.js').then(function (m) { m.GlobalWorkerOptions.workerSrc = new URL('js/vendor/pdfjs.worker.min.js', document.baseURI).href; return m; }).catch(function (e) { s._pdfjs = null; throw e; });
-    return mod.then(function (m) {
-      // isEvalSupported dimatikan: PDF tidak boleh menjalankan kode. Huruf cadangan dipakai bila PDF tidak menyertakan hurufnya.
-      return m.getDocument({ data: u.slice(), isEvalSupported: false, enableXfa: false, useSystemFonts: !/Android|Linux/.test(navigator.userAgent), standardFontDataUrl: new URL('js/vendor/pdfjs-font/', document.baseURI).href }).promise;
-    }).then(function (d) { dok = d; return d.getPage(1); }).then(function (p1) {
+    return this.dokPdf(u).then(function (d) { dok = d; return d.getPage(1); }).then(function (p1) {
       if (!w.isConnected) { dok.destroy(); throw s.galat(); } var v = p1.getViewport({ scale: 1 }), r = v.height / v.width, isi = document.createElement('div'); isi.className = 'pt-pdf';
       for (var i = 1; i <= dok.numPages; i++) { var e = document.createElement('div'); e.className = 'pt-hal'; e.setAttribute('role', 'img'); e.setAttribute('aria-label', 'Halaman ' + i); isi.appendChild(e); hal.push({ n: i, el: e, r: r, l: 0, jadi: 0, tampak: false }); }
       hal.forEach(ukur); w.replaceChildren(isi); posisi();
@@ -60,20 +64,29 @@ var Penampil = {
   },
 
   /* ---------------------------------------------------------- Word .docx */
-  docx: function (w, u, o) {
+  /** Dokumen Word yang sudah digambar dan dibersihkan, belum dipasang di halaman. -> {asli, isi, S, url}. Dipakai juga oleh Word ke PDF. */
+  docxSusun: function (u, cetak) {
     var s = this, url = [];
-    return s.zip().then(function () { return muatSkrip('js/vendor/docx-preview.min.js'); }).then(function () {
+    return s.zip().then(function () { return Promise.all([muatSkrip('js/vendor/docx-preview.min.js'), muatSkrip('js/word-baca.js?v=' + VERSI)]); }).then(function () { return WordBaca.siapkan(u.slice().buffer, cetak).catch(function (e) { if (cetak) throw e; console.warn('Word: ' + e.message); return { buf: u.slice() }; }); }).then(function (S) {
       var gaya = document.createElement('div'), isi = document.createElement('div');          // dirakit di luar halaman, dibersihkan, baru ditampilkan
-      return docx.renderAsync(u.slice().buffer, isi, gaya, { className: 'dx', inWrapper: false, ignoreLastRenderedPageBreak: false, renderAltChunks: false, renderComments: false, renderChanges: false }).then(function () {
+      return docx.renderAsync(S.buf.buffer, isi, gaya, { className: 'dx', inWrapper: false, ignoreLastRenderedPageBreak: false, renderAltChunks: false, renderComments: false, renderChanges: false }).then(function () {
         s.bersihkan(isi); s.gayaTabel(isi); s.simbol(gaya, isi); (gaya.innerHTML + isi.innerHTML).replace(/blob:[^"')\s&]+/g, function (b) { url.push(b); });
-        var bungkus = document.createElement('div'), asli = document.createElement('div'), akar = bungkus.attachShadow({ mode: 'open' }), st = document.createElement('style');          // gaya dokumen tidak boleh mengubah tampilan aplikasi
-        st.textContent = ':host{display:block;margin:0 auto;overflow:hidden}.a{transform-origin:0 0;width:max-content;color:#000;font:11pt/1.2 Calibri,Carlito,Arial,sans-serif;text-align:left}section.dx{background:#fff;box-shadow:0 2px 14px rgba(10,20,60,.18);margin:0 0 14px;overflow:hidden;position:relative}img{max-width:none}a{color:#0563c1}';
-        asli.className = 'a'; asli.append(gaya, isi); akar.append(st, asli); w.replaceChildren(bungkus);
+        var asli = document.createElement('div'); asli.className = 'a'; asli.append(gaya, isi); return { asli: asli, isi: isi, S: S, url: url };
+      });
+    });
+  },
+  docx: function (w, u, o) {
+    var s = this;
+    return s.docxSusun(u).then(function (d) {
+        var S = d.S, isi = d.isi, url = d.url, asli = d.asli, bungkus = document.createElement('div'), akar = bungkus.attachShadow({ mode: 'open' }), st = document.createElement('style');          // gaya dokumen tidak boleh mengubah tampilan aplikasi
+        st.textContent = ':host{display:block;margin:0 auto;overflow:hidden}.a{transform-origin:0 0;width:max-content;color:#000;font:11pt/1.2 Calibri,Carlito,Arial,sans-serif;text-align:left}section.dx{background:#fff;box-shadow:0 2px 14px rgba(10,20,60,.18);margin:0 0 14px;overflow:hidden;position:relative;hyphens:manual;-webkit-hyphens:manual}.dx{text-underline-position:auto!important}img{max-width:none}a{color:#0563c1}';
+        akar.append(st, asli); w.replaceChildren(bungkus);
+        // nomor daftar, tab, dan jarak baris dirapikan setelah tampil, karena letaknya harus diukur
+        if (S.info) try { WordBaca.rapikan(isi, S, asli.offsetWidth ? asli.getBoundingClientRect().width / asli.offsetWidth * 4 / 3 : 4 / 3); } catch (e) { console.warn('Word: ' + e.message); }
         var z = 1, L = Math.max(200, asli.scrollWidth), pasang = function () { var sk = Math.min(1.25, s.lebar(w) / L) * z; asli.style.transform = 'scale(' + sk + ')'; bungkus.style.width = Math.round(L * sk) + 'px'; bungkus.style.height = Math.ceil(asli.offsetHeight * sk) + 'px'; }, ro = window.ResizeObserver ? new ResizeObserver(pasang) : null; pasang(); if (ro) ro.observe(asli);
         akar.addEventListener('click', function (e) { var a = e.target.closest('a'); if (a && (a.getAttribute('href') || '').charAt(0) === '#') { e.preventDefault(); var t = akar.getElementById(a.getAttribute('href').slice(1)); if (t) t.scrollIntoView({ block: 'center' }); } });
         var n = isi.querySelectorAll('section.dx').length; o.info(n > 1 ? n + ' halaman' : '');
         return { zoom: function (n) { z = n; pasang(); }, buang: function () { if (ro) ro.disconnect(); url.forEach(function (b) { URL.revokeObjectURL(b); }); } };
-      });
     });
   },
   /** Baris judul dan selang-seling warna tabel. Word menulis penandanya sendiri, aplikasi lain (WPS, Google Docs) belum tentu. */

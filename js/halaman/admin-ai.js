@@ -1,7 +1,7 @@
 /* Penyedia AI dan Generator SKP, khusus Admin (v3.21). Berkas ini kecil dan dimuat semua orang;
-   isinya (js/ai-setup.js, js/gen-saran.js, js/gen-dokumen.js, dan js/gen-skp.js) baru diunduh saat Admin membukanya, jadi HP anggota tidak bertambah berat. */
+   isinya (js/ai-setup.js, js/ai-limit.js, js/gen-saran.js, js/gen-dokumen.js, dan js/gen-skp.js) baru diunduh saat Admin membukanya, jadi HP anggota tidak bertambah berat. */
 function muatAdmin(n) { return muatSkrip('js/' + n + '.js?v=' + VERSI); }
-function muatGen() { return Promise.all([muatAdmin('gen-saran'), muatAdmin('gen-dokumen')]).then(function () { return muatAdmin('gen-skp'); }); }
+function muatGen() { return Promise.all([muatAdmin('gen-saran'), muatAdmin('gen-dokumen'), muatAdmin('ai-limit')]).then(function () { return muatAdmin('gen-skp'); }); }
 
 Halaman.ai = {
   admin: true, versi: '3.19.0', anak: 'pengaturan', judul: 'Penyedia AI', sub: 'Kunci API dan model untuk Generator SKP', tanpaSegar: true, muat: function () { return [['ai.list', {}], ['ai.katalog', {}]]; },

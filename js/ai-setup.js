@@ -89,7 +89,7 @@ var AiSetup = (function () {
   function ulang(id) { var i = list.indexOf(satu(id)), e = kartuEl(id), t = document.createElement('div'), f = e && e.contains(document.activeElement) && document.activeElement.hasAttribute('data-cari'); if (i < 0 || !e) return; t.innerHTML = kartu(list[i], i); e.replaceWith(t.firstChild); if (f && (f = $('[data-cari]', kartuEl(id)))) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
   function status(id, t, k) { (M[id] = M[id] || {}).st = t ? [t, k || ''] : null; var e = kartuEl(id), s = e && $('.ais-s', e), x = ket(satu(id)); if (s) { s.textContent = x[0]; s.className = 'ket ais-s ' + x[1]; } }
   /** Data halaman lain (misalnya Generator SKP) ikut tahu bila AI sudah siap. */
-  function berubah() { ['gen.list', 'ai.list'].forEach(function (a) { delete Data.c[Data.k(a, {})]; }); }
+  function berubah() { if (window.AiLimit) AiLimit.basi(); ['gen.list', 'ai.list'].forEach(function (a) { delete Data.c[Data.k(a, {})]; }); }
 
   function muatModel(id, segar) {
     var p = satu(id), m = M[id] = Object.assign(M[id] || {}, { muat: true, st: null, galat: '' }); status(id, ''); return api('ai.model', { id: id, segar: !!segar }, { diam: true, batas: 60000, ulang: 1 }).then(function (r) { m.muat = false; m.langsung = r.langsung || m.langsung; m.galat = r.galat || ''; if (!satu(id) || !el.isConnected) return; ulang(id); if (segar && !m.galat) roti((m.langsung || []).length + ' model dimuat dari ' + p.penyedia + '.', 'ok'); }, function (e) { m.muat = false; m.galat = e.message; if (satu(id)) status(id, ''); });

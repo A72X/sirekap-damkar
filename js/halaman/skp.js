@@ -271,8 +271,8 @@ var SkpDasbor = {
     a.sort(function (x, y) { return x[2] === y[2] ? y[3] - x[3] || (x[1] < y[1] ? -1 : 1) : x[2] < y[2] ? 1 : -1; }); return n > 0 && a.length ? { n: n, a: a } : undefined;
   },
   /** Satu kelompok catatan: tiga yang terbaru, sisanya dibuka dengan tombol. a = [[id, nama, bulan, tanggal, isi]] */
-  kelompok: function (jd, a, n, st, kunci) {
-    if (!a.length) return ''; var s = this, buka = st && st[kunci], t = hariIni(), arsip = Sesi.boleh('arsip'); return '<div class="sd-c"><h3>' + ik('edit_note') + jd + '<span>' + n + '</span></h3><ul>' + (buka ? a : a.slice(0, this.CATAT)).map(function (r) {
+  kelompok: function (jd, a, n, st, kunci, kecil) {
+    if (!a.length) return ''; var s = this, buka = st && st[kunci], t = hariIni(), arsip = Sesi.boleh('arsip'); return '<div class="sd-c"><h3>' + ik('edit_note') + jd + '<span>' + n + '</span>' + (kecil ? '<button type="button" class="sd-m" data-a="skp-mini" aria-expanded="true" aria-label="Kecilkan catatan tanggal">' + ik('up') + 'Kecilkan</button>' : '') + '</h3><ul>' + (buka ? a : a.slice(0, this.CATAT)).map(function (r) {
       var tg = r[2] + '-' + ('0' + r[3]).slice(-2), w = hariKe(r[2], r[3]), is = '<span class="sd-cd" aria-hidden="true"><small>' + HR[w] + '</small><b>' + r[3] + '</b></span><span class="isi-penuh">' + (r[1] ? '<b>' + esc(r[1]) + '</b>' : '') + '<span>' + esc(r[4]) + '</span><small>' + (tg === t ? 'Hari ini' : s.hari[w]) + ', ' + tgl(tg) + '</small></span>';
       return '<li>' + (arsip ? '<a role="link" tabindex="0" data-ke="arsip?t=cek&amp;' + (r[0] ? 'orang=' + esc(r[0]) + '&amp;' : '') + 'per=' + r[2] + '">' + is + ik('right') + '</a>' : '<div>' + is + '</div>') + '</li>';
     }).join('') + '</ul>' + (a.length > this.CATAT ? '<button type="button" class="btn kecil" data-a="skp-catat" data-k="' + kunci + '" aria-expanded="' + !!buka + '">' + (buka ? 'Ringkas' : 'Lihat semua (' + a.length + ')') + '</button>' : '') + (buka && n > a.length ? '<p class="ket">' + a.length + ' catatan terbaru. Selebihnya ada di menu Arsip & SKP, Centang SKP.</p>' : '') + '</div>';
@@ -280,7 +280,16 @@ var SkpDasbor = {
   catatan: function (a, st) {
     var b = Sesi.boot.skp, adm = Sesi.me.role === 'ADMIN', saya = [], l = adm && this.catatanAnggota(b.anggota, window.Skp ? Skp.satukan(Skp.kirimkan, Skp.tunda) : {});
     a.forEach(function (x) { Object.keys(x.ct || {}).map(Number).sort(function (p, q) { return q - p; }).forEach(function (d) { saya.push(['', '', x.d.periode, d, x.ct[d]]); }); });
-    return this.kelompok(adm ? 'Catatan tanggal saya' : 'Catatan tanggal dari Admin', saya, saya.length, st, 'skpC1') + (l ? this.kelompok('Catatan tanggal anggota', l.a, l.n, st, 'skpC2') : '');
+    var sm = saya.concat(l ? l.a : []), n = saya.length + (l ? l.n : 0); if (!sm.length) return ''; var m = this.mini();
+    if (m) { var br = sm.some(function (r) { return m.indexOf(SkpDasbor.cap(r)) < 0; }); return '<div class="sd-c mini"><h3>' + ik('edit_note') + 'Catatan tanggal<span>' + n + '</span>' + (br ? '<em>Baru</em>' : '') + '<button type="button" class="sd-m" data-a="skp-mini" aria-expanded="false" aria-label="Tampilkan catatan tanggal">' + ik('down') + 'Tampilkan</button></h3></div>'; }
+    return this.kelompok(adm ? 'Catatan tanggal saya' : 'Catatan tanggal dari Admin', saya, saya.length, st, 'skpC1', true) + (l ? this.kelompok('Catatan tanggal anggota', l.a, l.n, st, 'skpC2', !saya.length) : '');
+  },
+  /** Kecilkan (v3.22): diingat di HP ini. Isinya sidik catatan yang sudah tampil saat dikecilkan, jadi catatan yang datang sesudahnya diberi tanda Baru. */
+  mini: function () { return bacaL('skp_mini_' + Sesi.id, null); },
+  cap: function (r) { return r[2].slice(2) + r[3] + (r[0] || '').slice(-5) + r[4].length + r[4].charCodeAt(0); },
+  aturMini: function (c) {
+    var b = Sesi.boot && Sesi.boot.skp; if (!b) return; var a = []; if (!this.mini()) { this.bulan().forEach(function (x) { Object.keys(x.ct || {}).forEach(function (d) { a.push(SkpDasbor.cap(['', '', x.d.periode, Number(d), x.ct[d]])); }); }); if (Sesi.me.role === 'ADMIN') ((this.catatanAnggota(b.anggota, window.Skp ? Skp.satukan(Skp.kirimkan, Skp.tunda) : {}) || {}).a || []).forEach(function (r) { a.push(SkpDasbor.cap(r)); }); }
+    simpanL('skp_mini_' + Sesi.id, a.length ? a : null); this.ulang(c); var t = $('.sd [data-a=skp-mini]'); if (t) t.focus({ preventScroll: true });
   }
 };
 

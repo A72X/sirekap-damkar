@@ -16,7 +16,7 @@ Halaman.akses = {
    Menu yang tidak dipakai disembunyikan untuk semua orang, termasuk Admin. Datanya tetap ada. */
 var AturMenu = {
   /* menu yang boleh disembunyikan; sama dengan MENU_BISA_SEMBUNYI di Config.gs */
-  BISA: ['galeri', 'peta', 'statistik', 'berkas', 'bersama', 'nomor', 'cetak-skp', 'banner', 'dokumen', 'studio', 'kuisioner', 'rekrutmen', 'crm', 'pesan'],
+  BISA: ['galeri', 'peta', 'statistik', 'berkas', 'bersama', 'nomor', 'cetak-skp', 'banner', 'scan', 'dokumen', 'studio', 'kuisioner', 'rekrutmen', 'crm', 'pesan'],
   daftar: function () { var s = this; return MENU.concat(MODUL).filter(function (m) { return s.BISA.indexOf(m[0]) > -1; }); },
   html: function () {
     var a = Sesi.boot.sembunyi; if (!a) return ''; return '<section class="kartu" id="atur-menu"><h2>Atur Menu</h2><p class="ket">Matikan menu yang tidak dipakai. Menunya hilang dari HP semua orang, termasuk Admin. Datanya tidak dihapus, dan bisa ditampilkan lagi kapan saja.</p>' + this.daftar().map(function (m) { var y = a.indexOf(m[0]) < 0; return '<div class="mn-r"><span class="ik-b' + (y ? '' : ' n') + '">' + ik(m[2]) + '</span><span class="isi-penuh" id="mn-' + m[0] + '">' + esc(m[1]) + '</span><button type="button" class="saklar" role="switch" aria-checked="' + y + '" aria-labelledby="mn-' + m[0] + '" data-a="menu-sw" data-m="' + m[0] + '"></button></div>'; }).join('') + '</section>';
