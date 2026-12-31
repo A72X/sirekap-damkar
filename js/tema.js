@@ -50,6 +50,19 @@ var Tema = {
   /** Satu tombol untuk berganti cepat (menu, bilah kiri, halaman masuk). */
   tombol: function (kelas, teks) { var g = this.gelap(); return '<button type="button" class="' + kelas + '" data-g="tema-ganti"' + (teks ? ' data-teks="1"' : '') + ' aria-label="' + (g ? 'Pakai mode terang' : 'Pakai mode gelap') + '">' + this.isi(teks) + '</button>'; }
 };
+/** Logo SIREKAP saat aplikasi dibuka (v3.25). Aplikasinya dimuat di belakang selama logo tampil, jadi tidak ada yang ditahan:
+    paling cepat 1 detik, paling lama 1,8 detik, dan satu ketukan langsung melewatinya. Muat ulang di tab yang sama tidak menampilkannya lagi. */
+var Pembuka = {
+  LAMA: 1000, BATAS: 1800, el: null,
+  siap: function () {
+    var s = this, e = document.getElementById('pembuka'), l; if (!e) return; try { if (sessionStorage.getItem('sd_pembuka')) return e.remove(); sessionStorage.setItem('sd_pembuka', '1'); } catch (x) { } this.el = e; this.t = Date.now();
+    try { l = JSON.parse(localStorage.getItem('sd_logo')); if (l && /^data:image\//.test(l.k)) { var g = new Image(); g.alt = ''; g.src = l.k; e.querySelector('.pb-l>span').replaceChildren(g); } if (JSON.parse(localStorage.getItem('sd_tanpa_gerak'))) e.classList.add('diam'); } catch (x) { }
+    e.addEventListener('click', function () { s.tutup(); }); setTimeout(function () { s.tutup(); }, this.BATAS);
+  },
+  /** Halaman pertama sudah tergambar. */
+  selesai: function () { var s = this; if (this.el) setTimeout(function () { s.tutup(); }, Math.max(0, this.LAMA - Date.now() + this.t)); },
+  tutup: function () { var e = this.el; if (!e) return; this.el = null; e.classList.add('tutup'); setTimeout(function () { e.remove(); }, 420); }
+};
 Tema.pasang(); Huruf.pasang();
 if (Tema.hp) { var ubahTema = function () { if (Tema.pilihan() === 'oto') Tema.pasang(); }; if (Tema.hp.addEventListener) Tema.hp.addEventListener('change', ubahTema); else if (Tema.hp.addListener) Tema.hp.addListener(ubahTema); }
 window.addEventListener('storage', function (e) { if (e.key === 'sd_tema' || e.key === 'sd_warna') { Tema._p = Warna._w = null; Tema.pasang(); } if (e.key === 'sd_huruf') Huruf.pasang(); });                 // tab lain ikut

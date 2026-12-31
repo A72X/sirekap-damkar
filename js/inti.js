@@ -3,7 +3,7 @@
    sesi, penyimpanan offline (IndexedDB), gambar, dan router instan.
    ========================================================================== */
 'use strict';
-var VERSI = '3.24.1', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
+var VERSI = '3.26.0', CFG = window.CONFIG || {}, DEMO = !/^https:\/\//.test(CFG.GAS_URL || '');
 /* ------------------------------------------------------------ utilitas */
 function $(s, r) { return (r || document).querySelector(s); }
 function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -279,7 +279,7 @@ var Gambar = {
     b.map(function (id) { var p = { id: id }, d = Data.punya('lap.get', p); return d ? Promise.resolve(d) : Data._net('lap.get', p, Data.k('lap.get', p), true); }).slice(0, 3).forEach(function (p) { p.then(function (d) { if (d) s.siapkan(d); }, function () { }); });
   },
   /** Foto besar pertama dari laporan yang sedang dibuka, supaya langsung tajam saat diketuk atau dibuka di Live Preview. */
-  siapkan: function (d) { var s = this; if (!d.foto || this.hemat()) return; d.foto.filter(function (f) { return f.aktif; }).slice(0, 4).forEach(function (f) { s.penuh(f.id, d.id, true).catch(function () { }); }); },
+  siapkan: function (d) { var s = this; if (!d || !d.foto || this.hemat()) return; d.foto.filter(function (f) { return f.aktif; }).slice(0, 4).forEach(function (f) { s.penuh(f.id, d.id, true).catch(function () { }); }); },
   penuh: function (f, k, nanti) { var key = 'p_' + f, s = this; if (this.m[key]) return Promise.resolve(this.m[key]); if (!nanti) { this.segera[f] = 1; if (this.antri.length) this._jadwal(); } return this.tunggu[key] = this.tunggu[key] || Kotak.ambil('gambar', key).catch(function () { }).then(function (v) { return v || s._besar(f, k, nanti).then(function (d) { Kotak.simpan('gambar', key, d).catch(function () { }); return d; }); }).then(function (v) { delete s.tunggu[key]; s.m[key] = v; s.pakai(f); return v; }, function (e) { delete s.tunggu[key]; throw e; }); },
   /** Arah foto menurut EXIF (1 = sudah tegak). Foto dari aplikasi ini selalu 1; foto hasil migrasi bisa masih mentah dari kamera HP. */
   arah: function (d) {

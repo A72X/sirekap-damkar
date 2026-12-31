@@ -163,7 +163,7 @@ var GAS=(function(SpreadsheetApp,DriveApp,DocumentApp,SlidesApp,MimeType,Propert
    daftar kejadian notifikasi, dan sumber kontak CRM.
    TIDAK ada rahasia di berkas ini. Semua rahasia ada di Script Properties.
    ========================================================================== */
-var APP_VERSI = '3.24.0';
+var APP_VERSI = '3.26.0';
 var APP_NAMA = 'SIREKAP DAMKAR';
 var SESI_JAM = 72;                       // masa berlaku sesi biasa, 3 hari
 var SESI_INGAT_HARI = 30;                // masa berlaku bila "Ingat saya" dicentang; diperpanjang otomatis selama dipakai
@@ -315,6 +315,7 @@ var PENGATURAN_BAWAAN = [
   ['BATAS_DRIVE_PERSEN', '85', 'Peringatan ke Admin saat Drive terpakai di atas persen ini', 0],
   ['SKP_DASBOR_MATI', '', 'ID anggota yang ringkasan centang SKP di Dashboard-nya dimatikan Admin, dipisah koma', 0],
   ['SKP_CATATAN_MATI', '', 'ID anggota yang catatan tanggalnya di Dashboard dimatikan Admin, dipisah koma', 0],
+  ['SKP_CATATAN_SAPU', '', 'YA = catatan lama di tanggal yang sudah dicentang selesai dibersihkan (diisi otomatis)', 0],
   ['SKP_CATATAN_SEMUA', 'YA', 'Catatan tanggal di Dashboard untuk akun baru: YA atau TIDAK (ikut tombol nyalakan/matikan semua)', 0],
   ['BANNER_POPUP', '', 'Banner yang tampil sebagai pop up saat masuk aplikasi, ditulis id=waktu dipisah koma (diatur dari menu Banner)', 0],
   ['LOG_SIMPAN_HARI', '30', 'Log Aktivitas yang lebih lama dari sekian hari terhapus sendiri. 0 = tidak pernah', 0],
@@ -1153,9 +1154,26 @@ function namaUser_() { var m = {}; DB.all('USERS').forEach(function (u) { m[u.id
 function ringkasKg_(r, nama) {
   var j = judulKg_(r), o = { id: r.id_kegiatan, tgl: r.tanggal, jm: r.jam_mulai, js: r.jam_selesai, jenis: r.jenis_kegiatan, gol: golongan_(r.jenis_kegiatan), lok: r.lokasi_teks, judul: j, uid: r.id_user, nama: nama[r.id_user] || '-', regu: r.regu, jf: r.jumlah_foto, ft: r.foto_target, st: statusKg_(r), f: r.foto_utama, pdf: r.id_pdf ? 1 : 0, no: nomorKg_(r) };
   if (r.uraian && j === r.jenis_kegiatan) o.ur = String(r.uraian).replace(/\s+/g, ' ').slice(0, 160);     // cuplikan uraian untuk daftar dan Excel
+  var s = DB.get('SALINAN', r.id_kegiatan); if (s && s.oleh !== r.id_user) o.ol = nama[s.oleh] || 'Admin';     // dibuatkan Admin atau Pimpinan untuk pemiliknya
   return o;
 }
 function urutTerbaru_(a, b) { var x = a.tanggal + a.dibuat, y = b.tanggal + b.dibuat; return x < y ? 1 : x > y ? -1 : (b.no_urut || 0) - (a.no_urut || 0); }
+
+/** Folder tahun di Daftar Laporan (khusus Admin): {tahun: {id_user: [jumlah laporan, tanggal terakhir, yang dibagikan kepadanya]}}.
+    Tahunnya mengikuti tanggal kegiatan. `semua` memuat tahun ini dan tahun lalu; tahun yang lebih lama dihitung sekali lalu disimpan
+    di cache sampai isinya berubah, jadi daftar laporan tetap cepat walau tahunnya bertambah. */
+function folderTahun_(semua) {
+  var out = {}, dekat = {}; tahunRentang_().forEach(function (t) { dekat[t] = []; }); semua.forEach(function (r) { var t = r.tanggal.slice(0, 4); if (dekat[t]) dekat[t].push(r); });
+  var hitung = function (rows) {
+    var o = {}, ada = {}, satu = function (u, t, i) { var x = o[u] = o[u] || [0, '', 0]; x[i]++; if (t > x[1]) x[1] = t; };
+    rows.forEach(function (r) { ada[r.id_kegiatan] = r.tanggal; satu(r.id_user, r.tanggal, 0); }); DB.all('BAGIKAN').forEach(function (b) { if (ada[b.id_kegiatan]) satu(b.id_untuk, ada[b.id_kegiatan], 2); }); return o;
+  };
+  tahunTersedia_().forEach(function (t) {
+    if (dekat[t]) { out[t] = hitung(dekat[t]); return; }
+    var k = 'fth_' + t + '_' + versi_('tab_' + tabelTahun_('KEGIATAN', t)) + '_' + versi_('tab_BAGIKAN'), x = CacheX.get(k); if (!x) { x = hitung(semuaKegiatan_([t])); CacheX.put(k, x, 21600); } out[t] = x;
+  });
+  return out;
+}
 
 function apiLapList_(p, me) {
   var per = Math.min(Math.max(Number(p.per) || 20, 5), 300), hal = Math.max(Number(p.halaman) || 1, 1), cari = lower_(p.cari), nama = namaUser_(), semua = semuaKegiatan_(tahunRentang_(p.dari, p.sampai), me), isi = {};
@@ -1166,7 +1184,7 @@ function apiLapList_(p, me) {
   }).sort(urutTerbaru_);
   var hlm = rows.slice((hal - 1) * per, hal * per), t = isiFolder_(me, semua, hlm, nama), utama = hal === 1 && !cari && !['dari', 'sampai', 'jenis', 'regu', 'id_user'].some(function (k) { return p[k]; });
   return { total: rows.length, halaman: hal, per: per, rows: hlm.map(function (r) { return ringkasKg_(r, nama); }),
-    tahun: tahunTersedia_(), bagi: utama ? t.bagi : undefined, masuk: utama ? t.masuk : undefined, lain: utama ? t.lain : undefined,
+    tahun: tahunTersedia_(), bagi: utama ? t.bagi : undefined, masuk: utama ? t.masuk : undefined, lain: utama ? t.lain : undefined, th: utama && me.role === 'ADMIN' ? folderTahun_(semua) : undefined,
     anggota: me.penuh ? DB.all('USERS').map(function (u) { var x = isi[u.id_user] || [0, ''], a = t.akhir[u.id_user] || ''; return [u.id_user, u.nama, u.regu, x[0], a > x[1] ? a : x[1], u.status_aktif === 'YA' ? 1 : 0, u.role, t.n[u.id_user] || 0, akunHapus_(u) ? 1 : 0]; }) : [] };   // folder: jumlah, tanggal terakhir, dan yang dibagikan kepadanya
 }
 
@@ -2225,19 +2243,34 @@ function apiSkpCek_(p, me) {
     return me.penuh ? (x.u.status_aktif === 'YA' || (x.c && x.c.hari)) : x.u.id_user === me.id;
   }).sort(function (a, b) { var x = urut[a.u.regu], y = urut[b.u.regu]; x = x === undefined ? 999 : x; y = y === undefined ? 999 : y; return x - y || a.k - b.k; });
   var out = { periode: per, hari: hariIni_(), j: j, nl: nl, orang: orang.map(function (x) {
-    var c = x.c; return { id: x.u.id_user, nama: x.u.nama, nrp: x.u.nrp, regu: x.u.regu, adm: x.u.role === 'ADMIN' ? 1 : 0, cek: c ? daftarHari_(c.hari) : [], cat: c ? c.catatan : '', ct: c ? jsonAtau_(c.catatan_tgl, {}) : {} };
+    var c = x.c; return { id: x.u.id_user, nama: x.u.nama, nrp: x.u.nrp, regu: x.u.regu, adm: x.u.role === 'ADMIN' ? 1 : 0, cek: c ? daftarHari_(c.hari) : [], cat: c ? c.catatan : '', ct: catatanTgl_(c) };
   }) };
   var lp = {}; DB.cari('SKP_LAPOR', { periode: per }).forEach(function (r) { if (r.hari && (me.role === 'ADMIN' || r.id_user === me.id)) lp[r.id_user] = { h: daftarHari_(r.hari), p: r.pesan, w: r.waktu, b: ringkasBalas_(r.id_user, per, daftarHari_(r.hari)) }; }); out.orang.forEach(function (o) { if (lp[o.id]) o.lp = lp[o.id]; });
   if (me.role === 'ADMIN') { out.cetak = {}; SETELAN_CETAK.forEach(function (k) { out.cetak[k] = setelan_(k); }); }
   return out;
 }
+/** Catatan tanggal yang masih berlaku (v3.25): begitu tanggalnya dicentang, catatannya gugur di semua tampilan. */
+function catatanTgl_(r) { var ct = r && r.catatan_tgl ? jsonAtau_(r.catatan_tgl, {}) : {}; if (r && r.hari) daftarHari_(r.hari).forEach(function (d) { delete ct[d]; }); return ct; }
+/** Membuang catatan di tanggal yang sudah dicentang dari satu baris, dan mengembalikan kalimat untuk Log Aktivitas. */
+function sapuCatatan_(set, ct) { return Object.keys(ct).filter(function (d) { return set[d]; }).map(function (d) { var t = ct[d]; delete ct[d]; return 'catatan ' + d + ' terhapus karena sudah dicentang: "' + t + '"'; }); }
+/** Sekali saja setelah upgrade: catatan lama di tanggal yang sudah dicentang ikut dibersihkan. Isinya tetap ada di Log Aktivitas. */
+function sapuCatatanLama_(me) {
+  if (setelan_('SKP_CATATAN_SAPU') === 'YA') return;
+  DB.all('SKP_CEK').forEach(function (r) {
+    if (!r.catatan_tgl || !r.hari) return; var ct = jsonAtau_(r.catatan_tgl, {}), set = {}, u, h; daftarHari_(r.hari).forEach(function (d) { set[d] = 1; }); h = sapuCatatan_(set, ct); if (!h.length) return;
+    DB.update('SKP_CEK', r.id_user + '|' + r.periode, { catatan_tgl: Object.keys(ct).length ? JSON.stringify(ct) : '' }); u = DB.get('USERS', r.id_user);
+    h.forEach(function (t) { log_(me, 'SKP', u ? u.nama : r.id_user, periodeIndo_(r.periode) + ': ' + t); });
+  });
+  simpanSetelan_({ SKP_CATATAN_SAPU: 'YA' });
+}
 function daftarHari_(s) { return daftarKoma_(s).map(Number).filter(function (d) { return d >= 1 && d <= 31; }).sort(function (a, b) { return a - b; }); }
 
-/** ubah: [{id_user, periode, hari:{22:1,23:0}, catatan?, ct:{22:'teks'}}]. Hanya tanggal yang berubah yang dikirim. */
+/** ubah: [{id_user, periode, hari:{22:1,23:0}, catatan?, ct:{22:'teks'}}]. Hanya tanggal yang berubah yang dikirim.
+    Tanggal yang dicentang langsung kehilangan catatannya; isinya dicatat di Log Aktivitas. */
 function apiSkpCekSimpan_(p, me) {
-  var a = (p.ubah || []).slice(0, 300), kini = hariIni_(); if (!a.length) throw galat_('VALIDATION', 'Tidak ada yang diubah.');
+  var a = (p.ubah || []).slice(0, 300), kini = hariIni_(); if (!a.length) throw galat_('VALIDATION', 'Tidak ada yang diubah.'); sapuCatatanLama_(me);
   a.forEach(function (x) {
-    var per = periodeSah_(x.periode), u = DB.get('USERS', x.id_user), n = jumlahHari_(per), k = x.id_user + '|' + per, r = DB.get('SKP_CEK', k), set = {}, ct = r ? jsonAtau_(r.catatan_tgl, {}) : {}, log = [];
+    var per = periodeSah_(x.periode), u = DB.get('USERS', x.id_user), n = jumlahHari_(per), k = x.id_user + '|' + per, r = DB.get('SKP_CEK', k), set = {}, ct = r ? jsonAtau_(r.catatan_tgl, {}) : {}, log = [], sapu;
     if (!u) throw galat_('NOT_FOUND', 'Anggota tidak ditemukan.');
     daftarHari_(r ? r.hari : '').forEach(function (d) { set[d] = 1; });
     Object.keys(x.hari || {}).forEach(function (d) {
@@ -2245,7 +2278,8 @@ function apiSkpCekSimpan_(p, me) {
       if (x.hari[d] && tglKe_(per, d) > kini) throw galat_('VALIDATION', 'Tanggal ' + d + ' belum tiba.');
       if (x.hari[d]) { if (!set[d]) log.push('+' + d); set[d] = 1; } else { if (set[d]) log.push('-' + d); delete set[d]; }
     });
-    Object.keys(x.ct || {}).forEach(function (d) { d = Number(d); if (!(d >= 1 && d <= n) || d % 1) return; var t = bersih_(x.ct[d], 200); if (t) ct[d] = t; else delete ct[d]; log.push('catatan ' + d); });
+    Object.keys(x.ct || {}).forEach(function (d) { d = Number(d); if (!(d >= 1 && d <= n) || d % 1) return; var t = bersih_(x.ct[d], 200); if (!t && set[d]) return; if (t) ct[d] = t; else delete ct[d]; log.push('catatan ' + d); });          // kosong di tanggal yang dicentang: sudah ditangani sapuCatatan_ di bawah
+    sapu = sapuCatatan_(set, ct); if (sapu.length) log = log.concat(sapu);
     var isi = { hari: Object.keys(set).map(Number).sort(function (q, w) { return q - w; }).join(','), catatan_tgl: Object.keys(ct).length ? JSON.stringify(ct) : '', diubah: nowIso_(), oleh: me.nama };
     if (x.catatan !== undefined) { isi.catatan = bersih_(x.catatan, 300); log.push('catatan bulan'); }
     laporTerjawab_(x.id_user, per, set);
@@ -2266,7 +2300,7 @@ function skpDasbor_(me) {
   var tanpa = skpCatatanMati_().indexOf(me.id) > -1, cat = me.role === 'ADMIN' && !tanpa ? catatanAnggota_(me) : undefined;
   if (me.id === 'DARURAT' || me.role === 'RELAWAN' || skpDasborMati_().indexOf(me.id) > -1) return cat && cat.n ? { kini: null, lalu: null, anggota: cat } : null;
   var u = DB.get('USERS', me.id), kini = hariIni_().slice(0, 7), daftar = String((u || {}).dibuat || '').slice(0, 7);
-  var bulan = function (per) { var c = DB.get('SKP_CEK', me.id + '|' + per), h = hariBulan_(per), cek = c ? daftarHari_(c.hari) : [], w = DB.get('SKP_LAPOR', me.id + '|' + per), t = w ? daftarHari_(w.hari).filter(function (d) { return h.j[d - 1] === 'K' && cek.indexOf(d) < 0; }) : []; return { periode: per, j: h.j, nl: h.nl, cek: cek, lapor: t.length ? { h: t, w: w.waktu, b: ringkasBalas_(me.id, per, t) } : undefined, ct: c && c.catatan_tgl && !tanpa ? jsonAtau_(c.catatan_tgl, {}) : undefined }; }, lalu = geserPeriode_(kini, -1);
+  var bulan = function (per) { var c = DB.get('SKP_CEK', me.id + '|' + per), h = hariBulan_(per), cek = c ? daftarHari_(c.hari) : [], w = DB.get('SKP_LAPOR', me.id + '|' + per), t = w ? daftarHari_(w.hari).filter(function (d) { return h.j[d - 1] === 'K' && cek.indexOf(d) < 0; }) : []; return { periode: per, j: h.j, nl: h.nl, cek: cek, lapor: t.length ? { h: t, w: w.waktu, b: ringkasBalas_(me.id, per, t) } : undefined, ct: c && c.catatan_tgl && !tanpa ? catatanTgl_(c) : undefined }; }, lalu = geserPeriode_(kini, -1);
   return { kini: bulan(kini), lalu: !daftar || daftar <= lalu ? bulan(lalu) : null, anggota: cat && cat.n ? cat : undefined };          // akun baru: bulan sebelum ia terdaftar tidak dihitung
 }
 /** Untuk Dashboard Admin: catatan tanggal milik anggota lain, bulan ini dan bulan lalu, yang terbaru di atas. a = [[id, nama, bulan, tanggal, isi]] */
@@ -2274,7 +2308,7 @@ function catatanAnggota_(me) {
   var kini = hariIni_().slice(0, 7), a = [];
   [kini, geserPeriode_(kini, -1)].forEach(function (per) {
     DB.cari('SKP_CEK', { periode: per }).forEach(function (r) {
-      if (!r.catatan_tgl || r.id_user === me.id) return; var u = DB.get('USERS', r.id_user), ct = jsonAtau_(r.catatan_tgl, {}); if (!u || u.status_aktif !== 'YA' || u.role === 'RELAWAN') return;
+      if (!r.catatan_tgl || r.id_user === me.id) return; var u = DB.get('USERS', r.id_user), ct = catatanTgl_(r); if (!u || u.status_aktif !== 'YA' || u.role === 'RELAWAN') return;
       Object.keys(ct).forEach(function (d) { a.push([u.id_user, u.nama, per, Number(d), ct[d]]); });
     });
   });

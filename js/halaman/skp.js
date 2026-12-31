@@ -15,11 +15,26 @@ var Skp = {
   muatTunda: function () { if (this._id === Sesi.id) return; this._id = Sesi.id; this.tunda = bacaL('skp_' + Sesi.id, {}); if (this.isiAda(this.tunda)) this.kirim(); },
   catatTunda: function () { simpanL('skp_' + Sesi.id, this.isiAda(this.tunda) || this.isiAda(this.kirimkan) ? this.satukan(this.kirimkan, this.tunda) : null); },
   satukan: function (a, b) { var o = {}; [a, b].forEach(function (s) { Object.keys(s).forEach(function (k) { var x = o[k] = o[k] || { id_user: s[k].id_user, periode: s[k].periode, hari: {}, ct: {} }; Object.assign(x.hari, s[k].hari); Object.assign(x.ct, s[k].ct); if (s[k].catatan !== undefined) x.catatan = s[k].catatan; }); }); return o; },
-  terapkan: function (o, u) { var s = {}; o.cek.forEach(function (d) { s[d] = 1; }); Object.keys(u.hari).forEach(function (d) { if (u.hari[d]) s[d] = 1; else delete s[d]; }); o.cek = Object.keys(s).map(Number).sort(function (a, b) { return a - b; }); o.ct = Object.assign({}, o.ct); Object.keys(u.ct).forEach(function (d) { if (u.ct[d]) o.ct[d] = u.ct[d]; else delete o.ct[d]; }); if (u.catatan !== undefined) o.cat = u.catatan; },
-  data: function (per) { var s = this; this.muatTunda(); return Q('skp.cek', { periode: per }).then(function (d) { var u = s.satukan(s.kirimkan, s.tunda); d = Object.assign({}, d, { orang: d.orang.map(function (o) { o = Object.assign({}, o); var x = u[o.id + '|' + per]; if (x) s.terapkan(o, x); return o; }) }); return d; }); },
+  terapkan: function (o, u) { var s = {}; o.cek.forEach(function (d) { s[d] = 1; }); Object.keys(u.hari).forEach(function (d) { if (u.hari[d]) s[d] = 1; else delete s[d]; }); o.cek = Object.keys(s).map(Number).sort(function (a, b) { return a - b; }); o.ct = Object.assign({}, o.ct); Object.keys(u.ct).forEach(function (d) { if (u.ct[d]) o.ct[d] = u.ct[d]; else delete o.ct[d]; }); if (u.catatan !== undefined) o.cat = u.catatan; this.sapu(o); },
+  /** Tanggal yang sudah dicentang tidak punya catatan lagi (v3.25), juga catatan lama yang belum dibersihkan server. */
+  sapu: function (o) { if (o.ct && Object.keys(o.ct).length) { o.ct = Object.assign({}, o.ct); o.cek.forEach(function (d) { delete o.ct[d]; }); } return o; },
+  data: function (per) { var s = this; this.muatTunda(); return Q('skp.cek', { periode: per }).then(function (d) { var u = s.satukan(s.kirimkan, s.tunda); d = Object.assign({}, d, { orang: d.orang.map(function (o) { o = Object.assign({}, o); var x = u[o.id + '|' + per]; if (x) s.terapkan(o, x); else s.sapu(o); return o; }) }); return d; }); },
   ubah: function (c, id, u) {
-    var per = c.k.periode, k = id + '|' + per, o = c.k.orang.filter(function (x) { return x.id === id; })[0]; u = Object.assign({ id_user: id, periode: per, hari: {}, ct: {} }, u); this.terapkan(o, u);
-    var baru = {}; baru[k] = u; this.tunda = this.satukan(this.tunda, baru); this.catatTunda(); this.status('Menyimpan…', ''); this.gambarKartu(c, id); this.nanti();
+    var per = c.k.periode, k = id + '|' + per, o = c.k.orang.filter(function (x) { return x.id === id; })[0], hl = {}; u = Object.assign({ id_user: id, periode: per, hari: {}, ct: {} }, u); Object.keys(u.hari).forEach(function (d) { if (u.hari[d] && o.ct[d]) { hl[d] = o.ct[d]; u.ct[d] = ''; } }); this.terapkan(o, u);
+    var baru = {}; baru[k] = u; this.tunda = this.satukan(this.tunda, baru); this.catatTunda(); this.status('Menyimpan…', ''); this.gambarKartu(c, id); this.efek(c, id, u, hl); this.nanti(); return hl;
+  },
+  /** Gerakan cap dan catatan yang tersapu (gerak.js). */
+  efek: function (c, id, u, hl) { if (window.Masuk && Masuk.cap) Masuk.cap(id, u.hari, hl); },
+  /** Mencentang atau melepas tanggal. Catatan yang ikut terhapus disebut di pesannya dan bisa diurungkan bersama centangnya. */
+  centang: function (c, id, h, teks, urung) {
+    var s = this, hl = this.ubah(c, id, { hari: h }), n = Object.keys(hl), b = {}; if (!n.length && !urung) return teks && roti(teks, 'ok'); Object.keys(h).forEach(function (d) { b[d] = h[d] ? 0 : 1; });
+    roti([teks, n.length ? 'Catatan tanggal ' + deretHari(n) + ' ikut terhapus.' : ''].filter(Boolean).join(' '), 'ok', { label: 'Urungkan', fn: function () { s.ubah(c, id, { hari: b, ct: hl }); } });
+  },
+  /** Lembar catatan satu tanggal. Tanggal yang sudah dicentang harus dilepas dulu, karena centang menghapus catatannya. */
+  tulis: function (c, id, d, lepas) {
+    var s = this, o = c.k.orang.filter(function (x) { return x.id === id; })[0], j = d + ' ' + periode(c.k.periode), simpan = function (t) { var u = { ct: {} }; u.ct[d] = t; if (lepas && t) { u.hari = {}; u.hari[d] = 0; } s.ubah(c, id, u); };
+    if (!lepas && o.cek.indexOf(d) > -1) return lembar({ judul: 'Tanggal ' + j + ' sudah dicentang', isi: '<p>Catatan terhapus sendiri begitu tanggalnya dicentang. Untuk menulis catatan lagi, centang tanggal ini dilepas dulu.</p>', tombol: [{ t: 'Batal' }, { t: 'Lepas dan tulis catatan', k: 'utama-b', fn: function () { setTimeout(function () { s.tulis(c, id, d, true); }, 0); } }] });
+    lembar({ judul: 'Catatan ' + j, isi: '<p class="ket" style="margin-bottom:10px">' + esc(o.nama) + '</p>' + medan({ n: 't', l: 'Catatan tanggal ini', t: 'area', v: o.ct[d], attr: 'maxlength="200"', ph: 'Contoh: izin sakit, dinas luar' }) + (lepas ? '<p class="ket">Centang tanggal ' + d + ' dilepas saat catatannya disimpan.</p>' : ''), tombol: (o.ct[d] ? [{ t: 'Hapus', k: 'merah-m', fn: function () { simpan(''); } }] : [{ t: 'Batal' }]).concat([{ t: 'Simpan', k: 'utama-b', fn: function (l) { var t = nilaiForm(l.badan).t.trim(); if (lepas && !t) { roti('Tulis catatannya dulu.', 'err'); return false; } simpan(t); } }]) });
   },
   kirim: function () {
     var s = this; if (this.jalan) return this.jalan; if (!this.isiAda(this.tunda) || !API.token) return Promise.resolve(); this.kirimkan = this.tunda; this.tunda = {}; this.status('Menyimpan…', '');
@@ -90,15 +105,16 @@ var Skp = {
     'ck-buka': function (b, c) { var id = b.closest('[data-o]').dataset.o, l = c.st.buka; c.st.buka = l === id ? '' : id; if (l && l !== id) Skp.gambarKartu(c, l); Skp.gambarKartu(c, id); if (c.st.buka) { var e = $('[data-o="' + id + '"]', c.el), y = e.getBoundingClientRect().top; if (y < 80 || y > innerHeight * .5) window.scrollTo({ top: scrollY + y - 90, behavior: 'smooth' }); } },
     'ck-bulan': function (b, c) { c.st.per = geserBulan(c.st.per, Number(b.dataset.n)); Router._gambar(c, true); }, 'ck-mode': function (b, c) { c.st.mode = b.dataset.m; Skp.gambarKartu(c, b.closest('[data-o]').dataset.o); },
     'ck-balas': function (b, c) { Skp.balas(c, b.closest('[data-o]').dataset.o); }, 'ck-lapor': function (b, c) { SkpDasbor.lapor(c); },
-    'ck-tunggu': function (b, c) { var id = b.closest('[data-o]').dataset.o, o = c.k.orang.filter(function (x) { return x.id === id; })[0], h = {}; Skp.tungguHari(o).forEach(function (d) { h[d] = 1; }); Skp.ubah(c, id, { hari: h }); roti('Dicentang. ' + o.nama + ' mendapat kabar di loncengnya.', 'ok'); },
-    'ck-kini': function (b, c) { var h = {}; h[b.dataset.d] = 1; Skp.ubah(c, b.closest('[data-o]').dataset.o, { hari: h }); },
-    'ck-lengkap': function (b, c) { var id = b.closest('[data-o]').dataset.o, o = c.k.orang.filter(function (x) { return x.id === id; })[0], h = {}; Skp.hitung(o, c.k).kosong.forEach(function (d) { h[d] = 1; }); Skp.ubah(c, id, { hari: h }); },
+    'ck-tunggu': function (b, c) { var id = b.closest('[data-o]').dataset.o, o = c.k.orang.filter(function (x) { return x.id === id; })[0], h = {}; Skp.tungguHari(o).forEach(function (d) { h[d] = 1; }); Skp.centang(c, id, h, 'Dicentang. ' + o.nama + ' mendapat kabar di loncengnya.'); },
+    'ck-kini': function (b, c) { var h = {}; h[b.dataset.d] = 1; Skp.centang(c, b.closest('[data-o]').dataset.o, h); },
+    'ck-lengkap': function (b, c) { var id = b.closest('[data-o]').dataset.o, o = c.k.orang.filter(function (x) { return x.id === id; })[0], h = {}; Skp.hitung(o, c.k).kosong.forEach(function (d) { h[d] = 1; }); Skp.centang(c, id, h); },
     'ck-hari': function (b, c) {
       var id = b.closest('[data-o]').dataset.o, d = Number(b.dataset.d), o = c.k.orang.filter(function (x) { return x.id === id; })[0], k = Skp.hitung(o, c.k).hari[d - 1], j = d + ' ' + periode(c.k.periode);
       if (!c.ubahSkp) return lembar({ judul: 'Catatan ' + j, isi: '<p style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(o.ct[d]) + '</p>', tombol: [{ t: 'Tutup' }] });
-      if (c.st.mode === 'catat') return lembar({ judul: 'Catatan ' + j, isi: '<p class="ket" style="margin-bottom:10px">' + esc(o.nama) + '</p>' + medan({ n: 't', l: 'Catatan tanggal ini', t: 'area', v: o.ct[d], attr: 'maxlength="200"', ph: 'Contoh: izin sakit, dinas luar' }), tombol: (o.ct[d] ? [{ t: 'Hapus', k: 'merah-m', fn: function () { var x = {}; x[d] = ''; Skp.ubah(c, id, { ct: x }); } }] : [{ t: 'Batal' }]).concat([{ t: 'Simpan', k: 'utama-b', fn: function (l) { var x = {}; x[d] = nilaiForm(l.badan).t.trim(); Skp.ubah(c, id, { ct: x }); } }]) });
-      if (k === 'm' || k === 'l') return roti('Tanggal ' + d + ' hari libur. Ubah lewat tombol Hari libur' + (c.gambar ? ' di menu Arsip & SKP.' : '.')); if (k === 'nanti') return roti('Tanggal ' + d + ' belum tiba.'); var h = {}; h[d] = k === 'ok' ? 0 : 1; Skp.ubah(c, id, { hari: h });
+      if (c.st.mode === 'catat') return Skp.tulis(c, id, d);
+      if (k === 'm' || k === 'l') return roti('Tanggal ' + d + ' hari libur. Ubah lewat tombol Hari libur' + (c.gambar ? ' di menu Arsip & SKP.' : '.')); if (k === 'nanti') return roti('Tanggal ' + d + ' belum tiba.'); var h = {}; h[d] = k === 'ok' ? 0 : 1; Skp.centang(c, id, h);
     },
+    'ck-catat': function (b, c) { Skp.tulis(c, b.closest('[data-o]').dataset.o, Number(b.dataset.d)); },
     'ck-libur': function (b, c) {
       var d = c.k, u = {}, libur = function (i) { return u[i] === undefined ? d.j[i - 1] !== 'K' : !!u[i]; }, isi = function () { return '<p class="ket" style="margin-bottom:12px">Ketuk tanggal untuk menandai libur atau hari masuk. Berlaku untuk semua anggota.</p>' + Skp.kisi(d, function (i) { var y = libur(i); return '<button class="tg ' + (y ? (d.j[i - 1] === 'M' && u[i] === undefined ? 'm' : 'l') : 'nanti') + '" data-lb="' + i + '" aria-pressed="' + y + '" aria-label="' + i + ' ' + periode(d.periode) + (y ? ', libur' : ', hari masuk') + '"><b>' + i + '</b><i>' + (y ? 'x' : '') + '</i></button>'; }) + (Object.keys(d.nl).length ? '<p class="ket" style="margin-top:12px">' + Object.keys(d.nl).map(function (i) { return i + ' ' + esc(d.nl[i]); }).join(' • ') + '</p>' : ''); };
       lembar({ judul: 'Hari libur ' + periode(d.periode), isi: isi(), klik: function (e, l) { var t = e.target.closest('[data-lb]'); if (!t) return; var i = Number(t.dataset.lb); u[i] = libur(i) ? 0 : 1; if (!!u[i] === (d.j[i - 1] !== 'K')) delete u[i]; l.isi(isi()); var f = $('[data-lb="' + i + '"]', l.badan); if (f) f.focus({ preventScroll: true }); }, tombol: [{ t: 'Batal' }, { t: 'Simpan', k: 'utama-b', fn: function () { if (!Object.keys(u).length) return; return T('skp.libur', { periode: d.periode, libur: u }, { sesudah: [['skp.cek', { periode: d.periode }]] }).then(function () { roti('Hari libur disimpan.', 'ok'); setTimeout(function () { Router._gambar(Router.kini, true); }, 0); }); } }] });
@@ -120,7 +136,8 @@ var SkpFolder = {
   },
   /** Data bulan yang sudah ada di HP langsung tampil bersama halamannya; yang belum menyusul tanpa menahan daftar laporan. */
   pasang: function (c, fl) {
-    var s = this, a = c._asli || c, st = a.st.skf = a.st.skf || { per: s.kini() }, lewat = false, sisa = s.bulan(c, fl ? st.per : s.kini()).then(function () { if (lewat && !a.basi()) s.isi(a); });
+    var s = this, a = c._asli || c, st = a.st.skf = a.st.skf || {}, th = a.st.th, lewat = false, sisa; if (!st.per) st.per = fl && th && th !== FolderTahun.kini() ? ((FolderTahun.peta(c.h1.d)[th] || {})[fl] || [0, ''])[1].slice(0, 7) || th + '-12' : s.kini();          // folder tahun lama dibuka pada bulan laporan terakhirnya
+    sisa = s.bulan(c, fl ? st.per : s.kini()).then(function () { if (lewat && !a.basi()) s.isi(a); });
     return Promise.race([sisa, jeda(40)]).then(function () { lewat = true; s.isi(c); });
   },
   orang: function (x, id) { return x && x.k ? x.k.orang.filter(function (o) { return o.id === id; })[0] : null; },
@@ -141,11 +158,13 @@ var SkpFolder = {
   keHari: function (g) { var a = $('.ini', g) || $('.lewat', g); if (a) g.scrollLeft = a.offsetLeft - g.offsetLeft - (g.clientWidth - a.offsetWidth) / 2; },
   kartu: function (c, id, x) {
     var s = this, st = c.st.skf, o = s.orang(x, id), kp = '<div class="skf-a"><h3>' + ik('fact_check') + 'Centang SKP</h3><span class="skf-n"><button class="tbl-ik" data-a="sk-bulan" data-n="-1" aria-label="Bulan sebelumnya">' + ik('left') + '</button><b>' + periode(st.per) + '</b><button class="tbl-ik" data-a="sk-bulan" data-n="1" aria-label="Bulan berikutnya">' + ik('right') + '</button></span></div>', d, h, sel;
-    if (!o) return [kp + (x && x.g ? '<p class="ket" style="margin-top:8px">' + esc(x.g) + '</p><button class="btn kecil" data-a="sk-ulang" style="margin-top:8px">' + ik('refresh') + 'Coba lagi</button>' : '<div class="rangka" style="height:66px;margin-top:10px"></div>'), false]; d = x.k; h = Skp.hitung(o, d);
-    sel = function (i, nm) { var k = h.hari[i - 1], ct = o.ct[i]; return '<button type="button" class="tg ' + k + (ct ? ' ct' : '') + (i === h.t ? ' ini' : '') + '" data-a="ck-hari" data-d="' + i + '" aria-pressed="' + (k === 'ok') + '" aria-label="' + esc(i + ' ' + periode(d.periode) + ', ' + (k === 'l' ? 'libur ' + (d.nl[i] || '') : Skp.NAMA[k]) + (ct ? ', catatan: ' + ct : '')) + '">' + (nm ? '<small>' + HR[hariKe(d.periode, i)] + '</small>' : '') + '<b>' + i + '</b><i>' + (k === 'ok' ? ik('check') : s.TANDA[k]) + '</i></button>'; };
-    return [kp + Skp.tunggu(o, d, true) + (st.penuh ? Skp.kisi(d, function (i) { return sel(i); }) : '<div class="skf-s" role="group" aria-label="Tanggal ' + periode(d.periode) + '">' + d.j.split('').map(function (j, i) { return sel(i + 1, true); }).join('') + '</div>')
+    if (!o) return [kp + (x && x.g ? '<p class="ket" style="margin-top:8px">' + esc(x.g) + '</p><button class="btn kecil" data-a="sk-ulang" style="margin-top:8px">' + ik('refresh') + 'Coba lagi</button>' : '<div class="rangka" style="height:66px;margin-top:10px"></div>'), false]; d = x.k; h = Skp.hitung(o, d); var md = st.mode === 'catat', ctt = Object.keys(o.ct).map(Number).sort(function (a, b) { return a - b; }); x.st.mode = st.mode;
+    sel = function (i, nm) { var k = h.hari[i - 1], ct = o.ct[i]; return '<button type="button" class="tg ' + k + (ct ? ' ct' : '') + (i === h.t ? ' ini' : '') + '" data-a="ck-hari" data-d="' + i + '"' + (md ? '' : ' aria-pressed="' + (k === 'ok') + '"') + ' aria-label="' + esc((md ? 'Catatan ' : '') + i + ' ' + periode(d.periode) + ', ' + (k === 'l' ? 'libur ' + (d.nl[i] || '') : Skp.NAMA[k]) + (ct ? ', catatan: ' + ct : '')) + '">' + (nm ? '<small>' + HR[hariKe(d.periode, i)] + '</small>' : '') + '<b>' + i + '</b><i>' + (k === 'ok' ? ik('check') : s.TANDA[k]) + '</i></button>'; };
+    return [kp + Skp.tunggu(o, d, true) + (st.penuh ? '<div class="skf-g' + (md ? ' tulis' : '') + '">' + Skp.kisi(d, function (i) { return sel(i); }) + '</div>' : '<div class="skf-s' + (md ? ' tulis' : '') + '" role="group" aria-label="Tanggal ' + periode(d.periode) + '">' + d.j.split('').map(function (j, i) { return sel(i + 1, true); }).join('') + '</div>')
       + '<div class="baris lipat skf-k"><span class="pil h">Terisi: ' + h.isi + '/' + h.kerja + '</span>' + (h.lewat ? '<span class="pil m">Terlewat: ' + h.lewat + '</span>' : '') + '<span class="skp-st" data-skp-st role="status">' + esc(Skp.st === 'Tersimpan' ? '' : Skp.st) + '</span><button class="skf-p" data-a="sk-penuh" aria-pressed="' + !!st.penuh + '" aria-label="' + (st.penuh ? 'Tampilan ringkas' : 'Kalender penuh') + '">' + ik(st.penuh ? 'up' : 'calendar_month') + (st.penuh ? 'Ringkas' : 'Kalender') + '</button></div>'
-      + '<div class="baris lipat skf-t">' + (h.kini ? '<button class="btn hijau kecil" data-a="ck-kini" data-d="' + h.kini + '">' + ik('check') + 'Isi hari ini</button>' : '') + (h.lewat ? '<button class="btn kecil" data-a="ck-lengkap">' + ik('done_all') + 'Lengkapi ' + h.lewat + ' terlewat</button>' : '') + (st.penuh ? '<a class="btn garis kecil" role="link" tabindex="0" data-ke="arsip?t=cek&amp;orang=' + esc(id) + '&amp;per=' + st.per + '">' + ik('edit_note') + 'Catatan tanggal</a>' : '') + '</div>', h.lewat > 0];
+      + (md ? '<div class="baris skf-w"><span class="isi-penuh">' + ik('edit_note') + '<span>Ketuk tanggal untuk menulis catatannya.</span></span><button class="btn kecil utama-b" data-a="sk-catat">Selesai</button></div>'
+        : '<div class="baris lipat skf-t">' + (h.kini ? '<button class="btn hijau kecil" data-a="ck-kini" data-d="' + h.kini + '">' + ik('check') + 'Isi hari ini</button>' : '') + (h.lewat ? '<button class="btn kecil" data-a="ck-lengkap">' + ik('done_all') + 'Lengkapi ' + h.lewat + ' terlewat</button>' : '') + '<button class="btn garis kecil" data-a="sk-catat">' + ik('edit_note') + 'Catatan tanggal</button></div>')
+      + (ctt.length ? '<ul class="skp-ct">' + ctt.map(function (i) { return '<li><button type="button" data-a="ck-catat" data-d="' + i + '" aria-label="Ubah catatan tanggal ' + i + '"><b>' + i + '</b><span>' + esc(o.ct[i]) + '</span>' + ik('edit') + '</button></li>'; }).join('') + '</ul>' : ''), h.lewat > 0];
   },
   /** Semua ketukan bagian SKP di Daftar Laporan lewat sini. */
   tekan: function (b, c) {
@@ -153,11 +172,12 @@ var SkpFolder = {
     if (n === 'sk-bulan') { st.per = geserBulan(st.per, Number(b.dataset.n)); s.isi(c); s.bulan(c, st.per).then(function () { if (!c.basi()) s.isi(c); }); return; }
     if (n === 'sk-ulang') { b.classList.add('sibuk'); s.bulan(c, st.per).then(function () { if (!c.basi()) s.isi(c); }); return; }
     if (n === 'sk-penuh') { st.penuh = !st.penuh; return s.isi(c, id); }
-    if (n === 'sk-kini') { x = sf.bln[s.kini()]; id = $('[data-sk]', b.closest('.folder-w')).dataset.sk; d = Number(b.dataset.d); y = b.getAttribute('aria-pressed') === 'true'; h[d] = y ? 0 : 1; if (s.orang(x, id)) { Skp.ubah(x, id, { hari: h }); s.kabar(x, id, d, !y); } return; }
-    o = s.orang(x, id); if (!o) return; if (n === 'ck-lengkap') { d = Skp.hitung(o, x.k).kosong; d.forEach(function (i) { h[i] = 0; }); Skp.aksi[n](b, x); return roti(d.length + ' tanggal terlewat ' + o.nama + ' dicentang.', 'ok', { label: 'Urungkan', fn: function () { Skp.ubah(x, id, { hari: h }); } }); }
+    if (n === 'sk-catat') { st.mode = st.mode === 'catat' ? '' : 'catat'; s.isi(c, id); d = $('[data-a=sk-catat]', w); if (d) d.focus({ preventScroll: true }); return; }
+    if (n === 'sk-kini') { x = sf.bln[s.kini()]; id = $('[data-sk]', b.closest('.folder-w')).dataset.sk; d = Number(b.dataset.d); y = b.getAttribute('aria-pressed') === 'true'; h[d] = y ? 0 : 1; if (s.orang(x, id)) s.kabar(x, id, d, !y, h); return; }
+    o = s.orang(x, id); if (!o) return; if (n === 'ck-lengkap') { d = Skp.hitung(o, x.k).kosong; d.forEach(function (i) { h[i] = 1; }); return Skp.centang(x, id, h, d.length + ' tanggal terlewat ' + o.nama + ' dicentang.', true); }
     Skp.aksi[n](b, x);
   },
-  kabar: function (x, id, d, y) { roti('SKP ' + this.orang(x, id).nama + ' tanggal ' + d + ' ' + periode(x.k.periode) + (y ? ' dicentang.' : ' dilepas.'), y ? 'ok' : ''); }
+  kabar: function (x, id, d, y, h) { var t = 'SKP ' + this.orang(x, id).nama + ' tanggal ' + d + ' ' + periode(x.k.periode); if (y) Skp.centang(x, id, h, t + ' dicentang.'); else { Skp.ubah(x, id, { hari: h }); roti(t + ' dilepas.'); } }
 };
 Skp.nanti = debounce(function () { Skp.kirim(); }, 700);
 window.addEventListener('online', function () { if (Skp.isiAda(Skp.tunda)) Skp.kirim(); }); document.addEventListener('visibilitychange', function () { if (document.hidden && Skp.isiAda(Skp.tunda)) Skp.kirim(); });
@@ -215,7 +235,7 @@ var SkpDasbor = {
   /** Bulan ini lalu bulan lalu, ditambah centang Admin sendiri yang belum sampai server. */
   bulan: function () {
     var b = Sesi.boot && Sesi.boot.skp, u = b && window.Skp ? Skp.satukan(Skp.kirimkan, Skp.tunda) : {}; if (!b) return [];
-    return [b.kini, b.lalu].filter(Boolean).map(function (d) { var o = { cek: d.cek.slice(), ct: d.ct || {} }, x = u[Sesi.id + '|' + d.periode]; if (x) Skp.terapkan(o, x); return { d: d, ct: o.ct, h: Skp.hitung(o, { periode: d.periode, hari: hariIni(), j: d.j }) }; });
+    return [b.kini, b.lalu].filter(Boolean).map(function (d) { var o = { cek: d.cek.slice(), ct: d.ct || {} }, x = u[Sesi.id + '|' + d.periode]; if (x) Skp.terapkan(o, x); else Skp.sapu(o); return { d: d, ct: o.ct, h: Skp.hitung(o, { periode: d.periode, hari: hariIni(), j: d.j }) }; });
   },
   hari: ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'],
   /** Diketuk = memberi tahu Admin tentang tanggal itu. Admin sendiri tinggal mencentang, jadi kotaknya hanya tampil. */
@@ -263,9 +283,9 @@ var SkpDasbor = {
     var a = (l && l.a || []).slice(), n = l && l.n || 0, bl = [hariIni().slice(0, 7)]; bl.push(geserBulan(bl[0], -1));
     Object.keys(u).forEach(function (k) {
       var x = u[k], per = x.periode; if (x.id_user === Sesi.id || bl.indexOf(per) < 0) return;
-      Object.keys(x.ct).forEach(function (d) {
-        d = Number(d); var i = -1, d0, o; a.forEach(function (r, j) { if (r[0] === x.id_user && r[2] === per && r[3] === d) i = j; }); if (i > -1) { a.splice(i, 1); n--; } if (!x.ct[d]) return;
-        d0 = Data.punya('skp.cek', { periode: per }); o = d0 && d0.orang.filter(function (q) { return q.id === x.id_user; })[0]; if (o) { a.push([o.id, o.nama, per, d, x.ct[d]]); n++; }
+      var ct = Object.assign({}, x.ct); Object.keys(x.hari).forEach(function (d) { if (x.hari[d]) ct[d] = ''; }); Object.keys(ct).forEach(function (d) {
+        d = Number(d); var i = -1, d0, o; a.forEach(function (r, j) { if (r[0] === x.id_user && r[2] === per && r[3] === d) i = j; }); if (i > -1) { a.splice(i, 1); n--; } if (!ct[d]) return;
+        d0 = Data.punya('skp.cek', { periode: per }); o = d0 && d0.orang.filter(function (q) { return q.id === x.id_user; })[0]; if (o) { a.push([o.id, o.nama, per, d, ct[d]]); n++; }
       });
     });
     a.sort(function (x, y) { return x[2] === y[2] ? y[3] - x[3] || (x[1] < y[1] ? -1 : 1) : x[2] < y[2] ? 1 : -1; }); return n > 0 && a.length ? { n: n, a: a } : undefined;
