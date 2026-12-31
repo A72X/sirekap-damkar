@@ -163,7 +163,7 @@ var GAS=(function(SpreadsheetApp,DriveApp,DocumentApp,SlidesApp,MimeType,Propert
    daftar kejadian notifikasi, dan sumber kontak CRM.
    TIDAK ada rahasia di berkas ini. Semua rahasia ada di Script Properties.
    ========================================================================== */
-var APP_VERSI = '3.26.0';
+var APP_VERSI = '3.27.0';
 var APP_NAMA = 'SIREKAP DAMKAR';
 var SESI_JAM = 72;                       // masa berlaku sesi biasa, 3 hari
 var SESI_INGAT_HARI = 30;                // masa berlaku bila "Ingat saya" dicentang; diperpanjang otomatis selama dipakai
@@ -274,7 +274,7 @@ var FITUR = [
 var MENU_BISA_SEMBUNYI = ['galeri', 'peta', 'statistik', 'berkas', 'bersama', 'nomor', 'cetak-skp', 'banner', 'scan', 'dokumen', 'studio', 'kuisioner', 'rekrutmen', 'crm', 'pesan'];
 /** Menu yang bisa dijadikan tombol di Dashboard, dan bagian Dashboard yang bisa dimatikan (menu Atur Dashboard). */
 var DASBOR_MENU = ['input', 'daftar', 'pratinjau', 'galeri', 'statistik', 'arsip', 'berkas', 'anggota', 'scan', 'peta', 'nomor', 'bersama', 'cetak-skp', 'gen-skp', 'banner', 'log', 'dokumen', 'studio', 'kuisioner', 'rekrutmen', 'crm', 'pesan', 'akses', 'pengaturan'];
-var DASBOR_BAGIAN = ['tombol', 'angka', 'skp', 'banner', 'laporan'];
+var DASBOR_BAGIAN = ['tombol', 'angka', 'tugas', 'skp', 'banner', 'laporan'];
 /** Pilihan warna aplikasi. Kode warnanya ada di frontend (css/app.css dan js/tema.js). */
 var WARNA_TEMA = ['biru', 'merah', 'oranye', 'hijau', 'tosca', 'ungu', 'arang'];
 var FITUR_AKSI = {};
@@ -1571,7 +1571,29 @@ function ringkasDashboard_(me) {
   rows.forEach(function (r) { var q = r.tanggal.slice(0, 7); if (q === bulan) n++; if (q === lalu && Number(r.tanggal.slice(8)) <= tglKe) m++; if (statusKg_(r) !== 'Terkirim') antre++; foto += Number(r.jumlah_foto) || 0; var w = r.diubah || r.dibuat; if (w > akhir) akhir = w; });
   var o = { bulan: n, lalu: m, antre: antre, akhir: akhir, total: rows.length, foto: foto };
   if (me.penuh) o.anggota = DB.all('USERS').filter(function (u) { return u.status_aktif === 'YA'; }).length;
+  if (me.role === 'ADMIN') o.tugas = tugasAdmin_();
   return o;
+}
+/** Kotak Tugas Admin (v3.27): yang menunggu Admin. Ikut ringkasan Dashboard, jadi tampil juga tanpa sinyal dan tidak menambah permintaan.
+    tanya = pesan "Beri tahu Admin" yang belum dibalas dan belum dicentang, yang paling lama menunggu di atas: [[id, nama, bulan, [tanggal], pesan, waktu]].
+    kosong = tanggal kerja yang terlewat, bulan ini lalu bulan lalu: [{p: bulan, n: jumlah anggota, a: [[id, nama, [tanggal]]]}].
+    kini = [jumlah anggota, [id yang belum dicentang hari ini]], atau null bila hari ini libur. daftar = pendaftar relawan yang belum diputuskan. */
+function tugasAdmin_() {
+  var hari = hariIni_(), kini = hari.slice(0, 7), t = Number(hari.slice(8)), lalu = geserPeriode_(kini, -1), jb = {}, nama = {}, jenis = function (p) { return jb[p] = jb[p] || hariBulan_(p).j; }, cek = function (id, p) { var c = DB.get('SKP_CEK', id + '|' + p); return c ? daftarHari_(c.hari) : []; };
+  var orang = DB.all('USERS').filter(function (u) { return u.status_aktif === 'YA' && u.role !== 'RELAWAN'; }), o = { tanya: [], kosong: [], kini: null, daftar: 0 }; orang.forEach(function (u) { nama[u.id_user] = u.nama; });
+  DB.all('SKP_LAPOR').forEach(function (r) {
+    if (!r.hari || !nama[r.id_user]) return; var c = cek(r.id_user, r.periode), b = balasan_(r.id_user, r.periode), j = jenis(r.periode), h = daftarHari_(r.hari).filter(function (d) { return j[d - 1] === 'K' && c.indexOf(d) < 0 && !b[d]; });
+    if (h.length) o.tanya.push([r.id_user, nama[r.id_user], r.periode, h, r.pesan || '', r.waktu]);
+  });
+  o.tanya = o.tanya.sort(function (a, b) { return a[5] < b[5] ? -1 : 1; }).slice(0, 60);
+  [kini, lalu].forEach(function (p) {
+    var j = jenis(p), akhir = p === kini ? t - 1 : j.length, a = []; orang.forEach(function (u) {
+      if (p === lalu && String(u.dibuat || '').slice(0, 7) > lalu) return; var c = cek(u.id_user, p), h = []; for (var d = 1; d <= akhir; d++) if (j[d - 1] === 'K' && c.indexOf(d) < 0) h.push(d);          // akun baru: bulan sebelum ia terdaftar tidak dihitung
+      if (h.length) a.push([u.id_user, u.nama, h]); if (p === kini && j[t - 1] === 'K') { o.kini = o.kini || [orang.length, []]; if (c.indexOf(t) < 0) o.kini[1].push(u.id_user); }
+    });
+    if (a.length) o.kosong.push({ p: p, n: a.length, a: a.sort(function (x, y) { return y[2].length - x[2].length || (x[1] < y[1] ? -1 : 1); }).slice(0, 60) });
+  });
+  if (menuSembunyi_().indexOf('rekrutmen') < 0) o.daftar = DB.cari('PENDAFTAR', { status: 'Menunggu' }).length; return o;
 }
 
 /* ######## Pin.gs ######## */
@@ -1798,7 +1820,9 @@ function apiLoncengBaca_(p, me) {
    dan menghapus (diperiksa di server). Sasarannya: semua anggota, satu atau beberapa
    regu, atau anggota tertentu. Orang yang bukan sasaran tidak menerima isinya.
    ========================================================================== */
-var WARNA_BANNER = ['biru', 'langit', 'hijau', 'ambar', 'merah'];
+var WARNA_BANNER = ['biru', 'langit', 'hijau', 'ambar', 'merah', 'api', 'ungu', 'malam'], JENIS_BANNER = ['info', 'penting', 'agenda', 'latihan', 'dinas', 'siaga', 'selamat', 'harbes', 'duka'];
+/** Kolom warna berisi "warna" atau "warna.jenis" (v3.27), jadi label dan gambar hiasannya tidak perlu kolom baru dan banner lama tetap terbaca. */
+function gayaBanner_(b) { var x = String(b.warna || '').split('.'); return { w: WARNA_BANNER.indexOf(x[0]) > -1 ? x[0] : 'biru', j: JENIS_BANNER.indexOf(x[1]) > -1 ? x[1] : '' }; }
 function ruteBanner_() {
   return {
     'banner.list': { admin: true, cache: true, harian: true, fn: apiBannerList_ }, 'banner.simpan': { admin: true, tulis: 'mandiri', fn: apiBannerSimpan_ },
@@ -1819,14 +1843,14 @@ function apiBannerPopup_(p, me) { var b = DB.get('BANNER', p.id); if (!b) throw 
 /** Banner yang sedang tayang untuk saya, dikirim bersama auth.boot. Yang khusus untuk saya didahulukan. */
 function bannerSaya_(me) {
   var hari = hariIni_(), pop = popupBanner_(), pr = { ORANG: 0, REGU: 1, SEMUA: 2 }, isi = function (s) { return String(s || '').replace(/\{nama\}/gi, me.nama || '').replace(/\{regu\}/gi, me.regu || '').replace(/\{jabatan\}/gi, me.jabatan || ''); };
-  return DB.all('BANNER').filter(function (b) { return tayangBanner_(b, hari) && sasaranBanner_(b, me); }).sort(function (a, b) { return pr[a.sasaran] - pr[b.sasaran] || (a.dibuat < b.dibuat ? 1 : -1); }).slice(0, 10).map(function (b) { return { id: b.id, judul: isi(b.judul), isi: isi(b.isi), warna: b.warna, g: b.gambar_id, p: pop[b.id], v: pop[b.id] ? hashPendek_(b.judul + '|' + b.isi + '|' + b.gambar_id) : undefined }; });
+  return DB.all('BANNER').filter(function (b) { return tayangBanner_(b, hari) && sasaranBanner_(b, me); }).sort(function (a, b) { return pr[a.sasaran] - pr[b.sasaran] || (a.dibuat < b.dibuat ? 1 : -1); }).slice(0, 10).map(function (b) { var gy = gayaBanner_(b); return { id: b.id, judul: isi(b.judul), isi: isi(b.isi), warna: gy.w, j: gy.j || undefined, u: b.sasaran, g: b.gambar_id, p: pop[b.id], v: pop[b.id] ? hashPendek_(b.judul + '|' + b.isi + '|' + b.gambar_id) : undefined }; });
 }
 function apiBannerList_() {
   var hari = hariIni_(), pop = popupBanner_(), orang = DB.all('USERS').filter(function (u) { return u.status_aktif === 'YA'; });
   return {
     orang: orang.map(function (u) { return { id: u.id_user, nama: u.nama, regu: u.regu, foto: u.foto_id }; }).sort(function (a, b) { return a.nama.localeCompare(b.nama); }),
     rows: DB.all('BANNER').map(function (b) {
-      return { id: b.id, judul: b.judul, isi: b.isi, warna: b.warna, g: b.gambar_id, sasaran: b.sasaran, daftar: jsonAtau_(b.daftar, []), mulai: b.mulai, selesai: b.selesai, aktif: b.aktif === 'YA', dibuat: b.dibuat, oleh: b.oleh, pop: pop[b.id] || '',
+      var gy = gayaBanner_(b); return { id: b.id, judul: b.judul, isi: b.isi, warna: gy.w, j: gy.j, g: b.gambar_id, sasaran: b.sasaran, daftar: jsonAtau_(b.daftar, []), mulai: b.mulai, selesai: b.selesai, aktif: b.aktif === 'YA', dibuat: b.dibuat, oleh: b.oleh, pop: pop[b.id] || '',
         n: orang.filter(function (u) { return sasaranBanner_(b, { id: u.id_user, regu: u.regu }); }).length, st: b.aktif !== 'YA' ? 'mati' : b.selesai && b.selesai < hari ? 'berakhir' : b.mulai && b.mulai > hari ? 'terjadwal' : 'tayang' };
     }).sort(function (a, b) { return a.dibuat < b.dibuat ? 1 : -1; })
   };
@@ -1836,7 +1860,8 @@ function apiBannerSimpan_(p, me) {
   var id = String(p.id || ''), lama = null, gid = '', tg = function (v) { v = String(v || ''); if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw galat_('VALIDATION', 'Tanggal tidak benar.'); return v; };
   if (!/^BNR-[A-Za-z0-9-]{4,40}$/.test(id)) throw galat_('VALIDATION', 'Permintaan tidak lengkap. Muat ulang halaman.');
   lama = DB.get('BANNER', id); if (p.ubah && !lama) throw galat_('NOT_FOUND', 'Banner ini sudah dihapus.');
-  var baru = { judul: bersih_(p.judul, 80), isi: bersih_(p.isi, 500), warna: WARNA_BANNER.indexOf(p.warna) > -1 ? p.warna : 'biru', sasaran: p.sasaran, mulai: tg(p.mulai), selesai: tg(p.selesai), aktif: p.aktif === false ? 'TIDAK' : 'YA' }, d = [];
+  var jenis = JENIS_BANNER.indexOf(p.jenis) > -1 ? p.jenis : lama ? gayaBanner_(lama).j : '';          // dikirim dari tampilan versi lama: jenisnya tidak berubah
+  var baru = { judul: bersih_(p.judul, 80), isi: bersih_(p.isi, 500), warna: gayaBanner_({ warna: p.warna }).w + (jenis ? '.' + jenis : ''), sasaran: p.sasaran, mulai: tg(p.mulai), selesai: tg(p.selesai), aktif: p.aktif === false ? 'TIDAK' : 'YA' }, d = [];
   if (baru.mulai && baru.selesai && baru.mulai > baru.selesai) throw galat_('VALIDATION', 'Tanggal selesai lebih awal dari tanggal mulai.', { selesai: 'Harus setelah tanggal mulai.' });
   if (['SEMUA', 'REGU', 'ORANG'].indexOf(p.sasaran) < 0) throw galat_('VALIDATION', 'Pilih penerima banner.');
   if (p.sasaran !== 'SEMUA') {
@@ -4807,7 +4832,7 @@ GAS.jalan(function (A) {
     A.simpanSetelan({ ALAMAT_INSTANSI: 'Jl. Contoh No. 113, Kota Contoh', NOTIF_WA_AKTIF: 'YA', NOTIF_EMAIL_AKTIF: 'YA', APP_URL: location.origin + location.pathname.replace(/[^\/]*$/, ''), REKRUT_BUKA: 'YA', REKRUT_KUOTA: '{"Pemadaman":4,"Medis":2,"Logistik":2}', EMAIL_PIMPINAN: 'pimpinan@contoh.id', SKP_KOP1: 'PEMERINTAH KABUPATEN CONTOH', SKP_TTD_NAMA: '', DAFTAR_REGU: 'Regu A, Regu B, Regu C' });
     /* centang SKP harian: bulan lalu lengkap, bulan ini sampai kemarin, dengan beberapa tanggal terlewat */
     var CT = function (u, g) { var o = {}, isi = { ANDI: [[kini, 'Foto apel pagi belum lengkap, kirim lagi hari ini'], [kini - 5, 'Dinas luar, surat tugas sudah diterima']], SITI: [[kini - 2, 'Pelatihan medis dua hari']], HENDRA: [[3, 'Dinas luar']], ADMIN: [[kini - 1, 'Rapat evaluasi di kantor']] }[u]; if (g === 0 && isi) isi.forEach(function (x) { if (x[0] >= 1 && x[0] <= kini) o[x[0]] = x[1]; }); if (g === -1 && u === 'DEWI') o[21] = 'Cuti tahunan'; return Object.keys(o).length ? JSON.stringify(o) : ''; };          // catatan tanggal dari Admin, tampil juga di Dashboard
-    var cek = [], kos = {}; [0, -1].forEach(function (g) { var p = A.geser(bl, g), n = new Date(Number(p.slice(0, 4)), Number(p.slice(5)), 0).getDate(); U.forEach(function (u, k) { if (!u[7] || (u[6] === 'RELAWAN')) return; var h = []; for (var d = 1; d <= n; d++) { var w = new Date(Number(p.slice(0, 4)), Number(p.slice(5)) - 1, d).getDay(); if (w === 0 || w === 6 || p.slice(5) + '-' + P(d) === '12-25' || (g === 0 && d > kini - 1)) continue; if (g === 0 && k > 1 && d > kini - 1 - k * 1.2 && acak(3)) { (kos[u[0]] = kos[u[0]] || []).push(d); continue; } h.push(d); } if (u[0] === 'ANDI' && h.length > 6) { var bs = h.splice(h.length - 2, 1); if (g === 0) kos.ANDI = h.splice(h.length - 4, 1).concat(bs); } cek.push({ id_user: 'USR-' + u[0], periode: p, hari: h.join(','), catatan: u[0] === 'SITI' && g === 0 ? 'Pelatihan medis tanggal 7-8' : '', catatan_tgl: CT(u[0], g), oleh: 'Admin Posko' }); }); }); D.insert('SKP_CEK', cek);
+    var cek = [], kos = {}, tny = {}; [0, -1].forEach(function (g) { var p = A.geser(bl, g), n = new Date(Number(p.slice(0, 4)), Number(p.slice(5)), 0).getDate(); U.forEach(function (u, k) { if (!u[7] || (u[6] === 'RELAWAN')) return; var h = []; for (var d = 1; d <= n; d++) { var w = new Date(Number(p.slice(0, 4)), Number(p.slice(5)) - 1, d).getDay(); if (w === 0 || w === 6 || p.slice(5) + '-' + P(d) === '12-25' || (g === 0 && d > kini - 1)) continue; if (g === 0 && k > 1 && d > kini - 1 - k * 1.2 && acak(3)) { (kos[u[0]] = kos[u[0]] || []).push(d); continue; } h.push(d); } if (u[0] === 'ANDI' && h.length > 6) { var bs = h.splice(h.length - 2, 1); if (g === 0) kos.ANDI = h.splice(h.length - 4, 1).concat(bs); } if (g && (u[0] === 'SITI' || u[0] === 'DEWI') && h.length > 6) tny[u[0]] = h.splice(h.length - 4, u[0] === 'SITI' ? 2 : 1); cek.push({ id_user: 'USR-' + u[0], periode: p, hari: h.join(','), catatan: u[0] === 'SITI' && g === 0 ? 'Pelatihan medis tanggal 7-8' : '', catatan_tgl: CT(u[0], g), oleh: 'Admin Posko' }); }); }); D.insert('SKP_CEK', cek);
     var KET = ['Kondisi kebakaran saat regu tiba di lokasi', 'Pemadaman titik api utama dari sisi timur', 'Pendinginan dilakukan bertahap sampai titik panas hilang, dibantu warga yang membuka akses air dari sumur terdekat', 'Pemeriksaan sisa bara', 'Regu bersiap kembali ke posko'], sakelar = [], per = {}, no = {}; [0, -1, -2, -3, -4, -5, -7, -9, -12].forEach(function (g) { var p = A.geser(bl, g), n = g === 0 ? Math.max(6, Math.round(kini * 1.5)) : g > -4 ? 30 : 9; for (var i = 0; i < n; i++) { var d = g === 0 ? 1 + acak(kini) : 1 + acak(28), uu = U[[2, 2, 3, 3, 4, 5, 1, 0, 5, 7][acak(10)]], x = X[bobot[acak(12)]], u = acak(x[2].length); daftar.push({ p: p, tgl: p + '-' + P(d), jm: P(7 + acak(14)) + ':' + P(acak(4) * 15), u: uu, x: x, i: u }); } });
     daftar.sort(function (a, b) { return a.tgl + a.jm < b.tgl + b.jm ? -1 : 1; });
     daftar.forEach(function (r, n) { var y = r.tgl.slice(0, 4); if (!A.ssAda(y)) A.buatTahun(y); no[y] = (no[y] || 0) + 1; var pus = [[0, 0], [.031, .042], [-.028, .05], [.05, .012], [-.05, .02]][acak(5)], id = 'KGT-' + y + '-D' + ('000' + no[y]).slice(-4), jf = 1 + acak(6), akhir = daftar.length - n, foto = [], bulanIni = r.p >= A.geser(bl, -1), kurang = akhir === 4 || akhir === 9; for (var q = 0; q < jf; q++) foto.push('demo-' + id + '-' + q); var k = { id_kegiatan: id, client_request_id: 'demo' + id, tanggal: r.tgl, jam_mulai: '', jam_selesai: '', jenis_kegiatan: akhir < 60 ? (r.x[2][r.i].split('.')[0]) : r.x[0], lokasi_teks: '', lat: acak(10) < 7 ? String((-5.147 + pus[0] + (acak(1000) + acak(1000) + acak(1000) - 1500) / 42000).toFixed(6)) : '', lng: String((119.44 + pus[1] + (acak(1000) + acak(1000) + acak(1000) - 1500) / 42000).toFixed(6)), uraian: acak(6) ? (akhir < 60 ? r.x[2][r.i].split('. ').slice(1).join('. ') : r.x[2][r.i]) : '', id_user: 'USR-' + r.u[0], regu: r.u[3], jumlah_foto: jf, foto_target: kurang ? jf + 2 : jf, status_unggah: akhir === 9 ? 'Gagal' : kurang ? 'Antrean' : 'Terkirim', dihapus: 'TIDAK', dibuat: r.tgl + ' ' + r.jm + ':30', no_urut: no[y], foto_utama: foto[0], id_pdf: acak(5) < 2 && akhir < 60 ? 'PDF-' + id : '' }; r.k = k; (per[y] = per[y] || { k: [], f: [] }).k.push(k); var nyala = r.x[1] === 'api' && akhir < 60; if (nyala) sakelar.push({ id_kegiatan: id, aktif: 'YA', diubah: k.dibuat, oleh: k.id_user });          // beberapa laporan contoh sudah memakai keterangan foto
@@ -4818,12 +4843,14 @@ GAS.jalan(function (A) {
     var bg = [], ambilOrang = function (u, n) { return daftar.filter(function (r) { return r.u[0] === u; }).slice(-1 - n)[0].k; };
     D.insert('NOMOR_PENTING', [['Pos Damkar Utara', '04115550110', 'Pos Damkar', ''], ['Pos Damkar Selatan', '04115550120', 'Pos Damkar', ''], ['IGD Rumah Sakit Contoh', '04115550130', 'Rumah Sakit', 'Buka 24 jam'], ['Gangguan Listrik', '04115550140', 'Listrik dan Air', ''], ['Polsek Contoh', '04115550150', 'Kepolisian dan TNI', ''], ['Komandan Jaga', '081300005550', 'Darurat', 'Nomor rekaan untuk demo']].map(function (n, i) { return { id: 'NMR-D' + i, nama: n[0], nomor: n[1], kelompok: n[2], keterangan: n[3], urut: i + 1, diubah: jam(3000), oleh: 'Admin Posko' }; }));
     [['BUDI', 'ANDI', 0, 'Mohon dicek jumlah fotonya.', 14, 'TIDAK'], ['SITI', 'ANDI', 0, '', 260, 'TIDAK'], ['DEWI', 'ANDI', 0, 'Untuk bahan rekap regu.', 1500, 'YA'], ['ANDI', 'BUDI', 0, 'Siap untuk diperiksa.', 40, 'TIDAK'], ['ANDI', 'SITI', 1, '', 300, 'YA'], ['SITI', 'ADMIN', 1, 'Tolong diarsipkan.', 75, 'TIDAK']].forEach(function (b, i) { bg.push({ id: 'BGK-D' + i, id_kegiatan: ambilOrang(b[0], b[2]).id_kegiatan, id_dari: 'USR-' + b[0], id_untuk: 'USR-' + b[1], pesan: b[3], waktu: jam(b[4]), dibaca: b[5] }); }); D.insert('BAGIKAN', bg);
-    D.insert('BANNER', [['BNR-DEMO1', 'Periksa alat sebelum piket', 'Halo {nama}, cek tekanan selang dan APD dulu. Utamakan keselamatan.', 'biru', 'SEMUA', '[]', 30], ['BNR-DEMO2', 'Apel gabungan hari Senin', 'Kumpul pukul 07.00 di halaman mako. Seragam lengkap.', 'ambar', 'REGU', '["Regu A","Regu B"]', 200], ['BNR-DEMO3', 'Selamat, {nama}!', 'Anda petugas dengan laporan terlengkap bulan ini.', 'hijau', 'ORANG', '["USR-ANDI"]', 900]].map(function (b) { return { id: b[0], judul: b[1], isi: b[2], warna: b[3], gambar_id: '', sasaran: b[4], daftar: b[5], mulai: '', selesai: '', aktif: 'YA', dibuat: jam(b[6]), oleh: 'Admin Posko' }; }));
+    D.insert('BANNER', [['BNR-DEMO1', 'Periksa alat sebelum piket', 'Halo {nama}, cek tekanan selang dan APD dulu. Utamakan keselamatan.', 'merah.penting', 'SEMUA', '[]', 30], ['BNR-DEMO2', 'Apel gabungan hari Senin', 'Kumpul pukul 07.00 di halaman mako. Seragam lengkap.', 'biru.agenda', 'REGU', '["Regu A","Regu B"]', 200], ['BNR-DEMO3', 'Selamat, {nama}!', 'Anda petugas dengan laporan terlengkap bulan ini.', 'hijau.selamat', 'ORANG', '["USR-ANDI"]', 900]].map(function (b) { return { id: b[0], judul: b[1], isi: b[2], warna: b[3], gambar_id: '', sasaran: b[4], daftar: b[5], mulai: '', selesai: '', aktif: 'YA', dibuat: jam(b[6]), oleh: 'Admin Posko' }; }));
     /* Siapa yang sudah membuka dokumen dan banner, dan satu anggota yang memberi tahu Admin soal centang SKP. */
     D.insert('DIBACA', [['sma-demo-0000', 'BUDI', 3100], ['sma-demo-0000', 'SITI', 2600], ['sma-demo-0000', 'DEWI', 900], ['sma-demo-0001', 'BUDI', 5200], ['sma-demo-0002', 'HENDRA', 8000], ['sma-demo-0003', 'BUDI', 15000], ['sma-demo-0003', 'ANDI', 14000], ['sma-demo-0003', 'SITI', 13000], ['sma-demo-0003', 'DEWI', 12500], ['sma-demo-0003', 'HENDRA', 12000], ['sma-demo-0003', 'RINA', 11000], ['BNR-DEMO1', 'BUDI', 22], ['BNR-DEMO1', 'SITI', 15], ['BNR-DEMO2', 'BUDI', 180], ['BNR-DEMO2', 'DEWI', 90]].map(function (b) { return { ref: b[0], id_user: 'USR-' + b[1], waktu: jam(b[2]) }; }));
     ['HENDRA', 'DEWI', 'SITI'].filter(function (u) { return kos[u]; }).slice(0, 1).forEach(function (u) { try { A.skpLapor({ periode: bl, hari: kos[u].slice(0, 3), pesan: 'Laporannya sudah saya kirim' }, A.lengkapiMe({ id: 'USR-' + u, nama: U.filter(function (x) { return x[0] === u; })[0][1], role: 'ANGGOTA', regu: '' })); } catch (e) { } });
     /* Andi juga bertanya, dan Admin sudah membalasnya. */
     if (kos.ANDI) try { A.skpLapor({ periode: bl, hari: kos.ANDI, pesan: '' }, A.lengkapiMe({ id: 'USR-ANDI', nama: 'Andi Pratama', role: 'ANGGOTA', regu: '' })); A.skpBalas({ id: 'USR-ANDI', periode: bl, pesan: 'Masih kurang laporan' }, A.lengkapiMe({ id: 'USR-ADMIN', nama: 'Admin Posko', role: 'ADMIN', regu: '' })); } catch (e) { }
+    /* Dua pesan yang belum dijawab, supaya Kotak Tugas Admin di demo selalu ada isinya, juga di awal bulan. */
+    [['SITI', 'Laporannya sudah saya kirim'], ['DEWI', '']].forEach(function (u) { var o = D.get('USERS', 'USR-' + u[0]); if (tny[u[0]] && o) try { A.skpLapor({ periode: A.geser(bl, -1), hari: tny[u[0]], pesan: u[1] }, A.lengkapiMe({ id: o.id_user, nama: o.nama, role: o.role, regu: o.regu })); } catch (e) { } });
     /* Dua perangkat contoh per akun, supaya daftar "Perangkat yang masuk" di demo ada isinya. */
     D.insert('PERANGKAT', [].concat.apply([], D.all('USERS').map(function (u) { return [['contoh-laptop', 'Komputer Windows · Chrome', 5, 1], ['contoh-iphone', 'iPhone · Safari', 12, 3]].map(function (x) { var j = 864e5, now = Date.now(); return { id_user: u.id_user, alat: x[0], nama: x[1], masuk: now - x[2] * j, terakhir: now - x[3] * j, sejak: now - x[2] * j, ingat: 'YA' }; }); })), true);
     D.insert('NOTIFIKASI', [['LAPORAN_BARU', 'Laporan Baru', 'Regu C - Evakuasi ular dari saluran air sekolah', 1500, 'daftar', 'USR-HENDRA'], ['DRIVE_PENUH', 'Penyimpanan Drive Hampir Penuh', '88% dari 15 GB', 130, 'arsip'], ['PDF_DRIVE', 'PDF Terkirim ke Drive', 'SKP Andi Pratama bulan ini', 62, 'arsip'], ['UNGGAH_GAGAL', 'Unggah Gagal Berulang', '3 foto tertunda - Andi Pratama', 18, 'daftar'], ['LAPORAN_BARU', 'Laporan Baru', akh.regu + ' - ' + (akh.uraian.split('.')[0] || akh.jenis_kegiatan), 5, 'pratinjau?id=' + akh.id_kegiatan, akh.id_user]].map(function (n, i) { return { id: 'NTF-D' + i, waktu: jam(n[3]), jenis: n[0], judul: n[1], pesan: n[2], tautan: n[4], id_user_terkait: n[5] || '' }; })); D.update('USERS', 'USR-ADMIN', { notif_dibaca_sampai: jam(90) });
