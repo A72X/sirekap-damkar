@@ -2,6 +2,8 @@
    antrean.js — antrean kirim laporan. Laporan & foto disimpan dulu di HP
    (IndexedDB), lalu dikirim satu per satu. Sinyal putus = lanjut dari potongan
    terakhir, bukan mengulang. Tertutup pun aman: lanjut saat aplikasi dibuka.
+   Laporan untuk folder tahun yang terkunci (v3.31) berstatus 'izin': tetap di HP,
+   izinnya diminta sendiri ke Admin, dan terkirim sendiri setelah diizinkan.
    ========================================================================== */
 var LAP = { per: 300 };                       // permintaan daftar bawaan (dipakai bersama semua halaman)
 var Antrean = {
@@ -14,12 +16,29 @@ var Antrean = {
   buang: function (cid) { this.isi = this.isi.filter(function (x) { return x.cid !== cid; }); this.kabar(); return Kotak.buang('antrean', cid).catch(function () { }); },
   sisaFoto: function () { return this.milik().reduce(function (n, x) { return n + x.foto.filter(function (f) { return f.st !== 'ok'; }).length; }, 0); },
   proses: function () {
-    var s = this; clearTimeout(this._t); if (this.jalan || !API.token || !Sesi.id) return; var x = this.milik().filter(function (y) { return y.st !== 'tolak'; })[0]; if (!x) return; if (navigator.onLine === false) return;
+    var s = this; clearTimeout(this._t); if (this.jalan || !API.token || !Sesi.id) return; var x = this.milik().filter(function (y) { return y.st !== 'tolak' && y.st !== 'izin'; })[0]; if (navigator.onLine === false) return; if (!x) return this.minta();
     this.jalan = true; this._satu(x).then(function () { s.jalan = false; s.tunda = 0; s.proses(); }, function (e) {
       s.jalan = false; x.galat = e.message; x.coba++;
       if (e.code === 'JARINGAN' || e.code === 'SERVER_BUSY' || e.code === 'SERVER' || e.code === 'SETUP') { x.st = 'antri'; x.foto.forEach(function (f) { if (f.st === 'unggah') f.st = 'gagal'; }); s.tunda = Math.min(120000, (s.tunda || 4000) * 1.8) + Math.random() * 3000; s._t = setTimeout(function () { s.proses(); }, s.tunda); if (x.coba === 4) x.lapor = true; }
-      else if (e.code === 'AUTH_REQUIRED' || e.code === 'WAJIB_GANTI') x.st = 'antri'; else x.st = 'tolak'; s.simpan(x); s.kabar(); });
+      else if (e.code === 'AUTH_REQUIRED' || e.code === 'WAJIB_GANTI') x.st = 'antri';
+      else if (e.code === 'TAHUN_KUNCI' && Sesi.versi('3.31.0')) { var f = e.fields || {}; x.st = 'izin'; x.coba--; x.th = f.tahun || String((x.isi || {}).tanggal || '').slice(0, 4); Kunci.catat(x.th, f.status, f.pesan, f.waktu); setTimeout(function () { s.proses(); }, 0); }
+      else x.st = 'tolak'; s.simpan(x); s.kabar(); });
   },
+  /* ---------- menunggu izin Admin. x.th = tahunnya, x.minta = waktu izinnya diminta (kosong = belum sampai ke server). */
+  menanti: function (th) { return this.milik().filter(function (x) { return x.st === 'izin' && (!th || x.th === th); }); },
+  /** Satu permintaan per tahun, menyebut semua laporan yang menunggu. Dipanggil setelah tidak ada lagi yang bisa dikirim. */
+  minta: function () {
+    var s = this, x = this.menanti().filter(function (y) { return !y.minta; })[0], a; if (!x || this.sibukMinta) return; this.sibukMinta = true; a = this.menanti(x.th);
+    var t = a.map(function (y) { return y.judul + (y.isi && y.isi.tanggal ? ' (' + tgl(y.isi.tanggal) + ')' : ''); }).join(', ');
+    T('tahun.minta', { tahun: x.th, kirim: 1, alasan: ('Mengirim ' + (a.length > 1 ? a.length + ' ' : '') + 'laporan: ' + t).slice(0, 190) }, { diam: true }).then(function (d) { a.forEach(function (y) { y.minta = Date.now(); s.simpan(y); }); Kunci.catat(x.th, 'MINTA', '', new Date().toISOString()); Kunci.pasang(d); return true; }, function (e) {
+      if (e.code !== 'VALIDATION') return false; a.forEach(function (y) { y.st = 'antri'; s.simpan(y); }); Sesi.segarkan(true); return !x.ulangIzin && (x.ulangIzin = 1);          // baru saja dibuka Admin: langsung dikirim lagi, sekali
+    }).then(function (y) { s.sibukMinta = false; s.kabar(); if (y) s.proses(); });
+  },
+  /** Ada kabar baru dari server: yang sudah diizinkan langsung dikirim. */
+  cekIzin: function () { var s = this, a = this.menanti(), n = 0, h = ''; if (!a.length) return; a.forEach(function (x) { var k = Kunci.keadaan(x.th); h += x.cid + k.k + k.s + k.p; if (!k.k) { x.st = 'antri'; x.minta = 0; s.simpan(x); n++; } }); if (n || h !== this._hi) { this._hi = h; this.kabar(); } this.proses(); },
+  mintaLagi: function (th) { this.menanti(th).forEach(function (x) { x.minta = 0; }); this.kabar(); this.proses(); },
+  /** Laporannya ditarik dari antrean: permintaan izinnya ikut ditarik bila tidak ada lagi yang menunggu. */
+  tarik: function (x) { var s = this, th = x.st === 'izin' ? x.th : '', d = x.minta; return this.buang(x.cid).then(function () { if (!th || !d || Kunci.keadaan(th).s !== 'MINTA') return; if (s.menanti(th).length) return s.mintaLagi(th); return T('tahun.minta', { tahun: th, kirim: 1, batal: 1 }, { diam: true }).then(function (a) { Kunci.catat(th, ''); Kunci.pasang(a); Sesi.segarkan(true); }, function () { }); }); },
   _satu: function (x) {
     var s = this, p; x.st = 'kirim'; s.kabar();
     if (x.idk && x.isi === null) p = Promise.resolve({ id: x.idk });

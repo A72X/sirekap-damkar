@@ -41,7 +41,7 @@ var KotakTugas = {
   },
   /** Anggota minta izin membuka folder tahun yang sudah lewat (v3.30). */
   izin: function (x) {
-    return '<li data-o="' + esc(x[0]) + '" data-t="' + esc(x[2]) + '"><div class="kt-n"><b>' + esc(x[1]) + '</b><small>' + lalu(x[4]) + '</small></div><p>Minta izin membuka folder tahun ' + esc(x[2]) + '</p>' + (x[3] ? '<p class="kt-q">"' + esc(x[3]) + '"</p>' : '') + '<div class="kt-t"><button type="button" class="btn hijau kecil" data-a="kt-izin" aria-label="Izinkan ' + esc(x[1]) + ' 7 hari">' + ik('check') + 'Izinkan 7 hari</button><button type="button" class="btn kecil" data-a="kt-izin-lain" aria-label="Pilihan lain untuk ' + esc(x[1]) + '">Pilihan lain</button></div></li>';
+    return '<li data-o="' + esc(x[0]) + '" data-t="' + esc(x[2]) + '"><div class="kt-n"><b>' + esc(x[1]) + '</b><small>' + lalu(x[4]) + '</small></div><p>' + Kunci.ketMinta(x) + '</p>' + (x[3] ? '<p class="kt-q">"' + esc(x[3]) + '"</p>' : '') + '<div class="kt-t"><button type="button" class="btn hijau kecil" data-a="kt-izin" aria-label="Izinkan ' + esc(x[1]) + ' 7 hari">' + ik('check') + 'Izinkan 7 hari</button><button type="button" class="btn kecil" data-a="kt-izin-lain" aria-label="Pilihan lain untuk ' + esc(x[1]) + '">Pilihan lain</button></div></li>';
   },
   baris: function (r, st) {
     var is = '<span class="ik-b ' + r.w + '">' + ik(r.i) + '</span><span class="isi-penuh"><b>' + r.b + '</b><small>' + r.k + '</small></span>'; if (!r.buka) return '<a class="kt-b" role="link" tabindex="0" data-ke="' + r.ke + '">' + is + ik('right') + '</a>';
