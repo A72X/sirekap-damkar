@@ -22,7 +22,7 @@ var KotakTugas = {
     (b.belum || []).forEach(function (id) { unik[id] = 1; }); var br = Object.keys(unik).length; if (br && Sesi.boleh('notif')) o.baris.push({ i: 'assignment', w: '', ke: 'notif', b: (br >= 200 ? '200 lebih' : br) + ' laporan baru belum dibuka', k: 'Lihat daftarnya di lonceng' });
     if (b.ttd && Sesi.boleh('dokumen')) o.baris.push({ i: 'draw', w: 's', ke: 'dokumen', b: b.ttd + ' dokumen menunggu tanda tangan Anda', k: 'Surat & Dokumen' });
     if (t.daftar && Sesi.boleh('rekrutmen')) o.baris.push({ i: 'person_add', w: 'h', ke: 'rekrutmen', b: t.daftar + ' pendaftar relawan menunggu keputusan', k: 'Rekrutmen Relawan' });
-    o.n = o.tanya.length + o.baris.length; return o;
+    o.izin = (t.izin || []).filter(function (x) { return !s.lap['izin|' + x[0] + '|' + x[2]]; }); o.n = o.tanya.length + o.izin.length + o.baris.length; return o;
   },
   mini: function () { return !!bacaL('kt_mini_' + Sesi.id, 0); },
   html: function (st) {
@@ -30,6 +30,7 @@ var KotakTugas = {
     var h = '<section class="kartu kt" aria-label="Kotak Tugas Admin"><div class="kt-a"><span class="ik-b ' + (n ? 'a' : 'h') + '">' + ik(n ? 'bell' : 'check_circle') + '</span><div class="isi-penuh"><h2>Kotak Tugas Admin</h2><p><b>' + (n ? n + ' tugas menunggu Anda' : 'Semua sudah beres') + '</b></p></div>' + (n ? '<button type="button" class="tbl-ik" data-a="kt-mini" aria-expanded="' + !kc + '" aria-label="' + (kc ? 'Tampilkan' : 'Kecilkan') + ' isi Kotak Tugas">' + ik(kc ? 'down' : 'up') + '</button>' : '') + '</div>'; if (!n || kc) return h + '</section>';
     var buka = st.ktPesan, a = buka ? o.tanya : o.tanya.slice(0, this.PESAN);
     if (a.length) h += '<ul class="kt-p">' + a.map(function (x) { return s.pesan(x); }).join('') + '</ul>' + (o.tanya.length > this.PESAN ? '<button type="button" class="btn kecil" data-a="kt-pesan" aria-expanded="' + !!buka + '">' + (buka ? 'Ringkas' : 'Lihat ' + (o.tanya.length - this.PESAN) + ' pesan lagi') + '</button>' : '');
+    if (o.izin.length) h += '<ul class="kt-p">' + o.izin.slice(0, 4).map(function (x) { return s.izin(x); }).join('') + '</ul>' + (o.izin.length > 4 ? '<button type="button" class="btn kecil" data-g="kunci-atur">Lihat semua ' + o.izin.length + ' permintaan</button>' : '');
     return h + (o.baris.length ? '<div class="kt-g">' + o.baris.map(function (r) { return s.baris(r, st); }).join('') + '</div>' : '') + '</section>';
   },
   /** Satu pesan "Beri tahu Admin": langsung dicentang atau dibalas dari sini. Folder laporannya bisa dilihat dulu. */
@@ -37,6 +38,10 @@ var KotakTugas = {
     var f = Sesi.boleh('daftar') ? '<a class="btn kecil garis" role="link" tabindex="0" data-ke="daftar?f=' + esc(x.id) + (FolderTahun.bisa() ? '&amp;t=' + x.per.slice(0, 4) : '') + '&amp;per=' + x.per + '&amp;asal=beranda" aria-label="Folder laporan ' + esc(x.nama) + '">' + ik('folder_open') + 'Laporan</a>' : '';
     return '<li data-o="' + esc(x.id) + '" data-per="' + x.per + '" data-h="' + x.h.join() + '"><div class="kt-n"><b>' + esc(x.nama) + '</b><small>' + lalu(x.w) + '</small></div><p>Menunggu centang tanggal ' + deretHari(x.h) + ' ' + periode(x.per) + '</p>' + (x.p ? '<p class="kt-q">"' + esc(x.p) + '"</p>' : '') +
       '<div class="kt-t"><button type="button" class="btn hijau kecil" data-a="kt-centang" aria-label="Centang SKP ' + esc(x.nama) + '">' + ik('check') + 'Centang</button><button type="button" class="btn kecil" data-a="kt-balas" aria-label="Balas ' + esc(x.nama) + '">' + ik('chat') + 'Balas</button>' + f + '</div></li>';
+  },
+  /** Anggota minta izin membuka folder tahun yang sudah lewat (v3.30). */
+  izin: function (x) {
+    return '<li data-o="' + esc(x[0]) + '" data-t="' + esc(x[2]) + '"><div class="kt-n"><b>' + esc(x[1]) + '</b><small>' + lalu(x[4]) + '</small></div><p>Minta izin membuka folder tahun ' + esc(x[2]) + '</p>' + (x[3] ? '<p class="kt-q">"' + esc(x[3]) + '"</p>' : '') + '<div class="kt-t"><button type="button" class="btn hijau kecil" data-a="kt-izin" aria-label="Izinkan ' + esc(x[1]) + ' 7 hari">' + ik('check') + 'Izinkan 7 hari</button><button type="button" class="btn kecil" data-a="kt-izin-lain" aria-label="Pilihan lain untuk ' + esc(x[1]) + '">Pilihan lain</button></div></li>';
   },
   baris: function (r, st) {
     var is = '<span class="ik-b ' + r.w + '">' + ik(r.i) + '</span><span class="isi-penuh"><b>' + r.b + '</b><small>' + r.k + '</small></span>'; if (!r.buka) return '<a class="kt-b" role="link" tabindex="0" data-ke="' + r.ke + '">' + is + ik('right') + '</a>';
@@ -59,5 +64,7 @@ Object.assign(Halaman.beranda.aksi, {
   'kt-pesan': function (b, c) { c.st.ktPesan = !c.st.ktPesan; KotakTugas.ulang(c, '[data-a=kt-pesan]'); },
   'kt-buka': function (b, c) { var k = b.dataset.k; c.st.ktBuka = c.st.ktBuka === k ? '' : k; KotakTugas.ulang(c, '[data-a=kt-buka][data-k="' + k + '"]'); },
   'kt-centang': function (b, c) { KotakTugas.jalan(b, c, function (x, o, h) { var u = {}; h.forEach(function (d) { u[d] = 1; }); Skp.centang(x, o.id, u, 'Dicentang. ' + o.nama + ' mendapat kabar di loncengnya.', true); }); },
+  'kt-izin': function (b, c) { var w = b.closest('[data-o]'), id = w.dataset.o, th = w.dataset.t, nm = $('b', w).textContent; b.classList.add('sibuk'); T('tahun.jawab', { id: id, tahun: th, buka: 1, hari: 7 }).then(function () { KotakTugas.lap['izin|' + id + '|' + th] = 1; KotakTugas.ulang(c); roti('Folder ' + th + ' dibuka 7 hari untuk ' + nm + '. Kabarnya masuk ke loncengnya.', 'ok'); Sesi.segarkan(true); }, function (e) { b.classList.remove('sibuk'); roti(e.message, 'err'); }); },
+  'kt-izin-lain': function (b) { var w = b.closest('[data-o]'); Kunci.atur(w.dataset.t, w.dataset.o, b); },
   'kt-balas': function (b, c) { KotakTugas.jalan(b, c, function (x, o) { if (Skp.tungguHari(o).length) Skp.balas(x, o.id); else Sesi.segarkan(true); }); }
 });

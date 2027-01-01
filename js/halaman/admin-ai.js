@@ -1,5 +1,5 @@
-/* Penyedia AI dan Generator SKP, khusus Admin (v3.21). Berkas ini kecil dan dimuat semua orang;
-   isinya (js/ai-setup.js, js/ai-limit.js, js/gen-saran.js, js/gen-dokumen.js, dan js/gen-skp.js) baru diunduh saat Admin membukanya, jadi HP anggota tidak bertambah berat. */
+/* Penyedia AI, Generator SKP, dan Bukti Dukung SKP, khusus Admin (v3.29). Berkas ini kecil dan dimuat semua orang;
+   isinya (js/ai-setup.js, js/ai-limit.js, js/gen-saran.js, js/gen-dokumen.js, js/gen-skp.js, dan js/bukti*.js) baru diunduh saat Admin membukanya, jadi HP anggota tidak bertambah berat. */
 function muatAdmin(n) { return muatSkrip('js/' + n + '.js?v=' + VERSI); }
 function muatGen() { return Promise.all([muatAdmin('gen-saran'), muatAdmin('gen-dokumen'), muatAdmin('ai-limit')]).then(function () { return muatAdmin('gen-skp'); }); }
 
@@ -24,4 +24,20 @@ Halaman['gen-isi'] = {
   siap: function (c) { if (window.GenSkp) GenSkp.siap(c); },
   pergi: function () { if (window.GenSkp) GenSkp.pergi(); },
   aksi: { x: function (b, c, e) { GenSkp.tekan(b.dataset.x, b, e); } }
+};
+
+/* Bukti Dukung SKP: daftar anggota untuk satu hari atau satu bulan, lalu pekerjaannya. Tanpa AI. */
+function muatBukti() { return muatAdmin('bukti-isi').then(function () { return muatAdmin('bukti'); }); }
+Halaman.bukti = {
+  admin: true, versi: '3.29.0', judul: 'Bukti Dukung SKP', sub: 'Foto kegiatan menjadi PDF per RHK', tanpaSegar: true,
+  render: function (c) { return muatBukti().then(function () { return BuktiSkp.daftar(c); }); },
+  siap: function (c) { BuktiSkp.siapDaftar(c); },
+  aksi: { x: function (b, c, e) { BuktiSkp.tekan(b.dataset.x, b, e); } }
+};
+Halaman['bukti-isi'] = {
+  admin: true, versi: '3.29.0', anak: 'bukti', judul: 'Bukti Dukung SKP', sub: 'Tersimpan otomatis', tanpaSegar: true,
+  render: function (c) { if (!c.q.u) { Router.ganti('bukti'); return Promise.resolve(); } return muatBukti().then(function () { return BuktiSkp.buka(c); }); },
+  siap: function (c) { if (window.BuktiSkp) BuktiSkp.siap(c); },
+  pergi: function () { if (window.BuktiSkp) BuktiSkp.pergi(); },
+  aksi: { x: function (b, c, e) { BuktiSkp.tekan(b.dataset.x, b, e); } }
 };

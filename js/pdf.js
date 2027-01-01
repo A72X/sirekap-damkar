@@ -23,24 +23,32 @@ var Susun = {
   },
   /** foto: [{r: lebar/tinggi, n: 1-4 per baris, gr: kelompok, ket: keterangan}] -> halaman: [[{i, x, y, w, h, b, by, bh}]], y dari tepi atas kertas. Kelompok yang berganti selalu mulai di halaman baru.
       ket tidak diisi = tanpa ruang keterangan. ket '' = ruangnya tetap ada satu baris, supaya kertas di layar dan PDF sama. b = baris tulisan, by = tepi atasnya, bh = tingginya. */
-  halaman: function (foto) {
-    var s = this, L = this.W - this.M * 2, G = this.G, atas = this.KOP + 25, baris = [], b = null, isi = 0, gr;
+  /* sisip (v3.28, tata.js): isi lain di antara baris foto. [{d: urutan foto sesudahnya, ak: milik kelompok sebelumnya, u: [{f: tinggi, g: jarak ke isi di atasnya, putus: mulai halaman baru, nol: tanpa tinggi}]}]
+     Tingginya tetap; yang menyesuaikan diri dengan sisa kertas hanya fotonya. Hasilnya {u, y, h} di antara foto. */
+  halaman: function (foto, sisip) {
+    var s = this, L = this.W - this.M * 2, G = this.G, atas = this.KOP + 25, baris = [], b = null, isi = 0, gr, sisa = this.X || 0;
     foto.forEach(function (f, i) { var p = 1 / f.n, putus = b && f.gr !== gr; gr = f.gr; if (!b || putus || isi + p > 1.001) { baris.push(b = { a: [], putus: putus }); isi = 0; } b.a.push({ i: i, r: f.r, n: f.n, k: f.ket }); b.isi = isi += p; });
-    var ruang = function (q, h) { return q.a.reduce(function (t, f) { return f.k === undefined ? t : Math.max(t, s.SELA + s.LD * Math.max(1, s.bungkus(f.k, f.r * h).length)); }, 0); },          // tinggi keterangan satu baris foto
+    if (sisip && sisip.length) {
+      var di = {}; sisip.forEach(function (x) { var k = baris.length; baris.some(function (q, j) { if (q.a[q.a.length - 1].i >= x.d) { k = j; return true; } }); di[k] = di[k] || [[], []]; di[k][x.ak ? 0 : 1] = di[k][x.ak ? 0 : 1].concat(x.u.map(function (u) { return Object.assign({ a: [] }, u); })); });
+      baris = baris.concat(null).reduce(function (o, q, j) { var x = di[j]; if (x) { if (q && q.putus && x[1].length) { x[1][0].putus = true; q.putus = false; } o = o.concat(x[0], x[1]); } return q ? o.concat(q) : o; }, []);
+    }
+    var sela = function (a, i) { var q = a[i]; return !i || a[i - 1].nol ? 0 : q.g === undefined ? G : q.g; }, jml = function (a) { return a.reduce(function (t, q, i) { return t + sela(a, i); }, 0); };
+    var ruang = function (q, h) { return q.f !== undefined ? q.f : q.a.reduce(function (t, f) { return f.k === undefined ? t : Math.max(t, s.SELA + s.LD * Math.max(1, s.bungkus(f.k, f.r * h).length)); }, 0); },          // tinggi keterangan satu baris foto
       muatkan = function (a, m) { var z = 1, i, t, k; for (i = 0; i < 40; i++) { t = k = 0; a.forEach(function (q) { t += q.h; k += ruang(q, q.h * z); }); if (t * z + k <= m + .01) break; z = Math.min(z - .0001, (m - k) / t); } return Math.max(.05, z); };          // foto mengecil, hurufnya tetap: diulang karena foto yang lebih sempit bisa menambah baris
-    baris.forEach(function (q) { var k = q.a.length, sr = q.a.reduce(function (t, f) { return t + f.r; }, 0), l = q.isi > .99 ? L - G * (k - 1) : q.a.reduce(function (t, f) { return t + (L - (f.n - 1) * G) / f.n; }, 0); q.h = Math.min(l / sr, k > 1 || q.a[0].n > 1 ? 460 : 9999); q.h *= muatkan([q], s.H - s.M * 2 - atas); q.t = ruang(q, q.h); });
-    var hal = [], kini = [], sum = 0, ket = 0, maks = function () { return s.H - s.M * 2 - (hal.length ? 0 : atas); }, tutup = function () {
-      var z = muatkan(kini, maks() - G * (kini.length - 1)), y = s.M + (hal.length ? 0 : atas), out = []; kini.forEach(function (q) { var h = q.h * z, t = ruang(q, h), lb = q.a.reduce(function (t, f) { return t + f.r * h; }, 0) + G * (q.a.length - 1), x = (s.W - lb) / 2; q.a.forEach(function (f) { var o = { i: f.i, x: x, y: y, w: f.r * h, h: h }; if (f.k !== undefined) { o.b = s.bungkus(f.k, o.w); o.by = y + h + s.SELA; o.bh = t - s.SELA; } out.push(o); x += f.r * h + G; }); y += h + t + G; }); hal.push(out); kini = []; sum = ket = 0; };
-    baris.forEach(function (q) { var z = (maks() - G * kini.length - ket - q.t) / (sum + q.h); if (kini.length && (q.putus || z < .86)) tutup(); kini.push(q); sum += q.h; ket += q.t; }); if (kini.length || !hal.length) { if (kini.length) tutup(); else hal.push([]); } return hal;
+    baris.forEach(function (q) { if (q.f !== undefined) { q.h = 0; q.t = q.f; return; } var k = q.a.length, sr = q.a.reduce(function (t, f) { return t + f.r; }, 0), l = q.isi > .99 ? L - G * (k - 1) : q.a.reduce(function (t, f) { return t + (L - (f.n - 1) * G) / f.n; }, 0); q.h = Math.min(l / sr, k > 1 || q.a[0].n > 1 ? 460 : 9999); q.h *= muatkan([q], s.H - s.M * 2 - atas - sisa); q.t = ruang(q, q.h); });
+    var hal = [], kini = [], sum = 0, ket = 0, maks = function () { return s.H - s.M * 2 - (hal.length ? 0 : atas) - sisa; }, tutup = function () {
+      var z = muatkan(kini, maks() - jml(kini)), y = s.M + (hal.length ? 0 : atas), out = []; kini.forEach(function (q, n) { if (q.f !== undefined) { out.push({ u: q, y: y, h: q.f }); y += q.f + (n < kini.length - 1 ? sela(kini, n + 1) : 0); return; } var h = q.h * z, t = ruang(q, h), lb = q.a.reduce(function (t, f) { return t + f.r * h; }, 0) + G * (q.a.length - 1), x = (s.W - lb) / 2; q.a.forEach(function (f) { var o = { i: f.i, x: x, y: y, w: f.r * h, h: h }; if (f.k !== undefined) { o.b = s.bungkus(f.k, o.w); o.by = y + h + s.SELA; o.bh = t - s.SELA; } out.push(o); x += f.r * h + G; }); y += h + t + (n < kini.length - 1 ? sela(kini, n + 1) : G); }); hal.push(out); kini = []; sum = ket = 0; };
+    baris.forEach(function (q) { var ruas = maks() - jml(kini.concat(q)) - ket - q.t, z = sum + q.h > 0 ? ruas / (sum + q.h) : ruas > -.01 ? 1 : 0; if (kini.length && (q.putus || z < .86)) tutup(); kini.push(q); sum += q.h; ket += q.t; }); if (kini.length || !hal.length) { if (kini.length) tutup(); else hal.push([]); } return hal;
   }
 };
+var TATA_JS = 'js/tata.js?v=' + VERSI;
 var Pdf = {
   siap: function () { return muatSkrip('js/vendor/pdf-lib.min.js'); },
   /** Helvetica hanya mengenal WinAnsi: karakter lain diganti agar PDF tidak gagal. */
   aman: function (s) { return String(s == null ? '' : s).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\t/g, ' ').replace(/[^\n\x20-\x7e\xa0-\xff\u2013\u2014\u2022\u2026\u20ac]/g, ''); },
   baru: function (o) {
     o = o || {}; var L = PDFLib, s = this; return L.PDFDocument.create().then(function (doc) { return Promise.all([doc.embedFont(L.StandardFonts.Helvetica), doc.embedFont(L.StandardFonts.HelveticaBold)]).then(function (f) {
-      var W = o.lanskap ? 841.89 : 595.28, H = o.lanskap ? 595.28 : 841.89, M = 42, rgb = function (h) { var n = parseInt(h.slice(1), 16); return L.rgb((n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); }, warna = { biru: '#0A00B4', teks: '#141c27', abu: '#626b80', garis: '#dbe3f2', isian: '#eff4ff' };
+      var W = o.ukuran ? o.ukuran[0] : o.lanskap ? 841.89 : 595.28, H = o.ukuran ? o.ukuran[1] : o.lanskap ? 595.28 : 841.89, M = 42, rgb = function (h) { var n = parseInt(h.slice(1), 16); return L.rgb((n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); }, warna = { biru: '#0A00B4', teks: '#141c27', abu: '#626b80', garis: '#dbe3f2', isian: '#eff4ff' };
       var d = { doc: doc, W: W, H: H, M: M, L: W - M * 2, y: 0, hal: null,
         halaman: function () { d.hal = doc.addPage([W, H]); d.y = H - M; return d; }, cukup: function (t) { if (d.y - t < M) { d.halaman(); if (d.ulang) d.ulang(); return true; } return false; },
         lebar: function (t, z, b) { return f[b ? 1 : 0].widthOfTextAtSize(t, z); },
@@ -68,13 +76,14 @@ var Pdf = {
     if (bl.size <= Pdf.DRIVE) return Promise.resolve(bl); return buatKecil().then(function (k) { Layar.tutup(); if (k.size > Pdf.DRIVE) throw new GalatApi('BESAR', 'PDF ini ' + ukuranB(bl.size) + ', dan ukuran Kecil pun masih ' + ukuranB(k.size) + '. Paling besar 20 MB untuk Drive. Unduh PDF-nya, atau kurangi fotonya.');
       return tanya('Kirim ukuran Kecil?', 'PDF ini ' + ukuranB(bl.size) + ', padahal paling besar 20 MB untuk Drive. Ukuran Kecil hanya ' + ukuranB(k.size) + ' dan tetap jelas dibaca di layar.', 'Kirim ukuran Kecil').then(function (y) { return y ? k : null; }); });
   },
-  /** Laporan: kop satu baris di tengah, garis, lalu foto (dan keterangannya bila f.ket diisi), tanpa nomor laporan dan tanpa nomor halaman. */
-  laporan: function (judul, foto, kecil) {
-    var s = this, kop = s.aman(Sesi.boot.set.KOP_PDF || Susun.KOP_BAWAAN).replace(/\s+/g, ' '); return this.siap().then(function () { return s.baru(); }).then(function (d) {
-      return foto.reduce(function (p, f) { return p.then(function (a) { return s.siapkan(f.src, Susun.per(f.ukuran), kecil).then(d.gambar).then(function (g) { a.push({ g: g, r: g.width / g.height, n: Susun.per(f.ukuran), gr: f.gr, ket: f.ket }); return a; }, function () { return a; }); }); }, Promise.resolve([])).then(function (a) {
-        Susun.halaman(a).forEach(function (hal, n) { if (n) d.halaman(); else { var z = Susun.ukuranKop(kop); d.tulis(kop, d.W / 2, d.H - Susun.M - z, z, { b: 1, c: 1 }); d.kotak(Susun.M, d.H - Susun.GARIS.y - Susun.GARIS.t, d.W - Susun.M * 2, Susun.GARIS.t, '#000000'); }
-          hal.forEach(function (k) { d.hal.drawImage(a[k.i].g, { x: k.x, y: d.H - k.y - k.h, width: k.w, height: k.h }); (k.b || []).forEach(function (t, j) { d.tulis(t, k.x + k.w / 2, d.H - k.by - j * Susun.LD - 9.3, Susun.Z, { c: 1 }); }); }); });
-        return d.selesai(judul); }); });
+  /** Laporan: kop satu baris di tengah, garis, lalu foto (dan keterangannya bila f.ket diisi), tanpa nomor laporan dan tanpa nomor halaman.
+      x = {t: susunan Live Preview, a: semua foto laporan}: ukuran kertas, tulisan, dan nomor halaman yang ditambahkan di sana (tata.js). */
+  laporan: function (judul, foto, kecil, x) {
+    var s = this, kop = s.aman(Sesi.boot.set.KOP_PDF || Susun.KOP_BAWAAN).replace(/\s+/g, ' '), S = Susun, pakai = !!(x && x.t && (x.t.k || x.t.a || x.t.t || x.t.j || x.t.no || x.t.b && x.t.b.length)); return Promise.all([this.siap(), pakai ? muatSkrip(TATA_JS) : null]).then(function () { if (pakai) { x = { t: Tata.rapi(x.t), a: x.a }; if (x.t) S = Tata.susun(x.t); else pakai = false; } return s.baru({ ukuran: [S.W, S.H] }); }).then(function (d) {
+      return foto.reduce(function (p, f) { return p.then(function (a) { return s.siapkan(f.src, Susun.per(f.ukuran), kecil).then(d.gambar).then(function (g) { a.push({ g: g, r: g.width / g.height, n: Susun.per(f.ukuran), gr: f.gr, ket: f.ket, id: f.id }); return a; }, function () { return a; }); }); }, Promise.resolve([])).then(function (a) {
+        return Promise.resolve(pakai ? Tata.hurufPdf(d, x.t) : null).then(function (tulis) { var hal = S.halaman(a, pakai ? Tata.sisip(x.t, x.a, a, S) : undefined); hal.forEach(function (isi, n) { if (n) d.halaman(); else { var z = S.ukuranKop(kop); d.tulis(kop, d.W / 2, d.H - S.M - z, z, { b: 1, c: 1 }); d.kotak(S.M, d.H - S.GARIS.y - S.GARIS.t, d.W - S.M * 2, S.GARIS.t, '#000000'); }
+          isi.forEach(function (k) { if (k.u) return; d.hal.drawImage(a[k.i].g, { x: k.x, y: d.H - k.y - k.h, width: k.w, height: k.h }); (k.b || []).forEach(function (t, j) { d.tulis(t, k.x + k.w / 2, d.H - k.by - j * Susun.LD - 9.3, Susun.Z, { c: 1 }); }); }); if (pakai) Tata.coret(isi, S, n, hal.length).forEach(tulis); }); });
+      }).then(function () { return d.selesai(judul); }); });
   },
   /** Rekap periode & SKP. foto = {id: dataUrl} sampul (opsional). */
   rekap: function (x, skp, foto) {
