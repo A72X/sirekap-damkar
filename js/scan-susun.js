@@ -188,7 +188,7 @@ var ScanSusun = {
 
   /* ---------------------------------------------------------- PDF */
   /** Menunggu semua halaman selesai diolah, lalu membuat PDF dengan layar progres. */
-  jadi: function (fn, batas, mutu) { var s = this, S = s.S; if (!S.hal.length) return; Layar.buka({ persen: 0, judul: 'Menyusun PDF', ket: S.hal.length + ' halaman', tombol: [] }); s.antre.then(function () { return s.susunPdf(S, mutu || S.mutu, function (p) { if (Layar.el) Layar.isi({ persen: p * 100, judul: 'Menyusun PDF', ket: S.hal.length + ' halaman', tombol: [] }); }, batas); }).then(function (b) { Layar.tutup(); fn(b); }, function (e) { Layar.tutup(); roti('PDF gagal dibuat. ' + (e && e.message || ''), 'err'); }); },
+  jadi: function (fn, batas, mutu) { var s = this, S = s.S; if (!S.hal.length) return; Layar.buka({ persen: 0, lembar: 1, judul: 'Menyusun PDF', ket: S.hal.length + ' halaman', tombol: [] }); s.antre.then(function () { return s.susunPdf(S, mutu || S.mutu, function (p) { if (Layar.el) Layar.isi({ persen: p * 100, lembar: 1, judul: 'Menyusun PDF', ket: S.hal.length + ' halaman', tombol: [] }); }, batas); }).then(function (b) { Layar.tutup(); fn(b); }, function (e) { Layar.tutup(); roti('PDF gagal dibuat. ' + (e && e.message || ''), 'err'); }); },
   /** Foto paling tajam yang muat di jatahnya. Dicoba tanpa kompres dulu (PNG), lalu JPEG mutu penuh, baru diturunkan sedikit demi sedikit. */
   padat: function (c, jatah) {
     var s = this, W = Math.max(c.width, c.height), penuh = 0, turun = function (i) {

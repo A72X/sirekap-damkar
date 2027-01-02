@@ -109,6 +109,6 @@ var Pdf = {
   },
   cetak: function (blob) { var u = URL.createObjectURL(blob); if (/Android|iPhone|iPad/.test(navigator.userAgent)) { var w = window.open(u, '_blank'); if (!w) unduh(blob, 'dokumen.pdf'); return; } var f = document.createElement('iframe'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0'; f.src = u; f.onload = function () { setTimeout(function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { window.open(u, '_blank'); } }, 250); }; document.body.appendChild(f); setTimeout(function () { f.remove(); URL.revokeObjectURL(u); }, 180000); },
   /** Layar tertutup selama mengirim, sehingga PDF tidak terkirim dua kali. */
-  keDrive: function (blob, isi, o) { Layar.buka({ persen: null, judul: 'Mengirim PDF ke Google Drive', ket: 'Mohon tunggu, jangan tutup aplikasi dulu.' }); return blobKeData(blob).then(function (d) { return T('pdf.simpan', Object.assign({ data: d }, isi), Object.assign({ batas: 120000 }, o || {})); }).then(function (r) { Layar.tutup(); return r; }, function (e) { Layar.tutup(); throw e; }); }
+  keDrive: function (blob, isi, o) { Layar.buka({ persen: null, lembar: 1, judul: 'Mengirim PDF ke Google Drive', ket: 'Mohon tunggu, jangan tutup aplikasi dulu.' }); return blobKeData(blob).then(function (d) { return T('pdf.simpan', Object.assign({ data: d }, isi), Object.assign({ batas: 120000 }, o || {})); }).then(function (r) { Layar.tutup(); return r; }, function (e) { Layar.tutup(); throw e; }); }
 };
 function zona() { return Sesi.boot && Sesi.boot.zona || ''; }

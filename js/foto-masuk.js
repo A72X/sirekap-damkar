@@ -2,6 +2,7 @@
    foto-masuk.js — foto yang masuk ke Input Laporan. (v3.16)
    Sidik    : ciri gambar untuk mengenali foto yang sudah dipakai di laporan lain.
    Titipan  : foto yang dikirim lewat menu Bagikan HP Android (Galeri, WhatsApp).
+   TglFoto  : tanggal pengambilan foto, untuk membagi foto per tanggal. (v3.32)
    PilihFoto: menandai banyak foto di HP Android yang galerinya hanya memberi satu. (v3.24.1)
    ========================================================================== */
 
@@ -47,6 +48,30 @@ var Sidik = {
         });
       }).catch(function (e) { usai(/versi lama/.test(e.message) ? 7 : 0); });
     }; lagi();
+  }
+};
+
+/* Tanggal pengambilan foto, dibaca dari berkas aslinya sebelum dikecilkan (sesudah itu keterangannya hilang). */
+var TglFoto = {
+  /** Promise {t: 'yyyy-mm-dd' atau '', y: 1 = tanggal diambil, 0 = hanya tanggal diterima (WhatsApp)}. */
+  baca: function (f) {
+    var s = this, n = this.dariNama(f.name || ''), heic = /hei[cf]|hif/i.test(f.type + ' ' + f.name); return new Promise(function (ok) { var r = new FileReader(); r.onerror = function () { ok(''); }; r.onload = function () { ok(s.exif(new Uint8Array(r.result))); }; r.readAsArrayBuffer(f.slice(0, heic ? 6291456 : 393216)); })
+      .then(function (e) { return e && s.sah(e) ? { t: e, y: 1 } : n && s.sah(n.t) ? n : { t: '', y: 0 }; }, function () { return { t: '', y: 0 }; });
+  },
+  /** Jam kamera yang salah (masa depan atau terlalu lama) dianggap tidak bertanggal. */
+  sah: function (t) { var h = hariIni(); return t <= h && Number(t.slice(0, 4)) >= Number(h.slice(0, 4)) - 5; },
+  dariNama: function (n) { var m = /(?:^|\D)(20\d\d)[-_. ]?(0[1-9]|1[0-2])[-_. ]?(0[1-9]|[12]\d|3[01])(?!\d{5}|\d?$)/.exec(n.replace(/\.[a-z0-9]{2,5}$/i, ' ')); return m ? { t: m[1] + '-' + m[2] + '-' + m[3], y: /wa\d|whatsapp/i.test(n) ? 0 : 1 } : null; },
+  /** Bagian Exif dicari langsung di isi berkas, jadi JPG dan HEIC (iPhone, Samsung) dibaca dengan cara yang sama. */
+  exif: function (a) {
+    var i, n = a.length - 24, b, le, z = this; for (i = 0; i < n; i++) {
+      if (a[i] !== 69 || a[i + 1] !== 120 || a[i + 2] !== 105 || a[i + 3] !== 102 || a[i + 4] || a[i + 5]) continue; b = i + 6; le = a[b] === 73 && a[b + 1] === 73; if (!le && !(a[b] === 77 && a[b + 1] === 77)) continue;
+      var t = z._tiff(a, b, le); if (t) return t;
+    } return '';
+  },
+  _tiff: function (a, b, le) {
+    var u2 = function (o) { o += b; return le ? a[o] | a[o + 1] << 8 : a[o] << 8 | a[o + 1]; }, u4 = function (o) { return le ? u2(o) + u2(o + 2) * 65536 : u2(o) * 65536 + u2(o + 2); }, cari = function (o, tag) { for (var i = 0, n = Math.min(u2(o), 200); i < n; i++) if (u2(o + 2 + i * 12) === tag) return o + 2 + i * 12; return 0; };
+    var tgl = function (q) { var o = q && u4(q + 8), s = '', i, r; if (!q || b + o + 10 > a.length) return ''; for (i = 0; i < 10; i++) s += String.fromCharCode(a[b + o + i]); r = /^(20\d\d):(0[1-9]|1[0-2]):(0[1-9]|[12]\d|3[01])$/.exec(s); return r ? r[1] + '-' + r[2] + '-' + r[3] : ''; }, o = u4(4), e;
+    if (o < 8 || b + o > a.length) return ''; e = cari(o, 0x8769); e = e ? u4(e + 8) : 0; return (e && b + e < a.length && (tgl(cari(e, 0x9003)) || tgl(cari(e, 0x9004)))) || tgl(cari(o, 0x0132)) || '';
   }
 };
 

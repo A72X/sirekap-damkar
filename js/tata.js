@@ -318,7 +318,7 @@ var Pita = {
     'tt-naik': function (b, c) { Tulis.tutup(c); if (c.pb) Tata.pindah(c, c.pb, -1); }, 'tt-turun': function (b, c) { Tulis.tutup(c); if (c.pb) Tata.pindah(c, c.pb, 1); }, 'tt-buang': function (b, c) { var id = c.pb; if (c.ed) { document.removeEventListener('selectionchange', c.ed.pilih); c.ed = null; $('#atur-tulis', c.el).innerHTML = ''; } Tata.buang(c, id); }, 'tt-lepas': function (b, c) { Tulis.tutup(c); c.pb = ''; Halaman.pratinjau.tandai(c); },
     word: function (b, c) { Pita.unduh(c, 'word', b); }, jpg: function (b, c) { Pita.unduh(c, 'jpg', b); },
     /* Di HP, cetak harus dimulai dari ketukan langsung, jadi lewat lembar "PDF siap". */
-    'cetak-langsung': function (b, c) { Pita.tutupMenu(c); Tulis.tutup(c); if (KirimWa.HP) return Halaman.pratinjau.aksi.cetak(b, c); Layar.buka({ persen: null, judul: 'Menyiapkan cetakan', ket: 'Mohon tunggu.' }); Halaman.pratinjau.buat(c, false, true).then(function (bl) { Layar.tutup(); Pdf.cetak(bl); }, function (e) { Layar.tutup(); roti(e.message, 'err'); }); }
+    'cetak-langsung': function (b, c) { Pita.tutupMenu(c); Tulis.tutup(c); if (KirimWa.HP) return Halaman.pratinjau.aksi.cetak(b, c); Layar.buka({ persen: null, lembar: 1, judul: 'Menyiapkan cetakan', ket: 'Mohon tunggu.' }); Halaman.pratinjau.buat(c, false, true).then(function (bl) { Layar.tutup(); Pdf.cetak(bl); }, function (e) { Layar.tutup(); roti(e.message, 'err'); }); }
   },
   unduh: function (c, j) { this.tutupMenu(c); Tulis.tutup(c); Ket.tutup(c); muatSkrip('js/tata-unduh.js?v=' + VERSI).then(function () { return TataUnduh[j](c); }).catch(function (e) { Layar.tutup(); roti(e.message, 'err'); }); }
 };

@@ -34,7 +34,8 @@ var Tema = {
     var g = this.gelap(), d = document.documentElement, m = document.querySelector('meta[name=theme-color]'), ganti = d.classList.contains('gelap') !== g;
     d.classList.toggle('gelap', g); d.style.colorScheme = g ? 'dark' : 'light'; Warna.pasang(); if (m) m.content = Warna.data()[g ? 3 : 2]; this.tandai(); if (ganti) document.dispatchEvent(new CustomEvent('tema', { detail: g }));
   },
-  atur: function (p) { this._p = p; try { if (p === 'oto') localStorage.removeItem('sd_tema'); else localStorage.setItem('sd_tema', JSON.stringify(p)); } catch (e) { } this.pasang(); },
+  /** nanti = pilihannya disimpan dulu, tampilannya menyusul lewat pasang() (js/hidup-dua.js). */
+  atur: function (p, nanti) { this._p = p; try { if (p === 'oto') localStorage.removeItem('sd_tema'); else localStorage.setItem('sd_tema', JSON.stringify(p)); } catch (e) { } if (!nanti) this.pasang(); },
   /** Keterangan di bawah pilihan. */
   ket: function () { return this.pilihan() === 'oto' ? 'Mengikuti pengaturan HP, sekarang ' + (this.gelap() ? 'gelap' : 'terang') : 'Selalu ' + this.pilihan() + ' di HP ini'; },
   /** Semua tombol tema yang sedang tampil ikut diperbarui tanpa menggambar ulang halaman. */
@@ -51,12 +52,13 @@ var Tema = {
   tombol: function (kelas, teks) { var g = this.gelap(); return '<button type="button" class="' + kelas + '" data-g="tema-ganti"' + (teks ? ' data-teks="1"' : '') + ' aria-label="' + (g ? 'Pakai mode terang' : 'Pakai mode gelap') + '">' + this.isi(teks) + '</button>'; }
 };
 /** Logo SIREKAP saat aplikasi dibuka (v3.25). Aplikasinya dimuat di belakang selama logo tampil, jadi tidak ada yang ditahan:
-    paling cepat 1 detik, paling lama 1,8 detik, dan satu ketukan langsung melewatinya. Muat ulang di tab yang sama tidak menampilkannya lagi. */
+    paling cepat 1,5 detik, paling lama 2,1 detik, dan satu ketukan langsung melewatinya. Muat ulang di tab yang sama tidak menampilkannya lagi.
+    v3.33: logonya lahir dari api. Bara jatuh, api menyala, gelombang air memadamkannya, lalu helm (atau logo dari Admin) mendarat. */
 var Pembuka = {
-  LAMA: 1000, BATAS: 1800, el: null,
+  LAMA: 1500, BATAS: 2100, el: null,
   siap: function () {
     var s = this, e = document.getElementById('pembuka'), l; if (!e) return; try { if (sessionStorage.getItem('sd_pembuka')) return e.remove(); sessionStorage.setItem('sd_pembuka', '1'); } catch (x) { } this.el = e; this.t = Date.now();
-    try { l = JSON.parse(localStorage.getItem('sd_logo')); if (l && /^data:image\//.test(l.k)) { var g = new Image(); g.alt = ''; g.src = l.k; e.querySelector('.pb-l>span').replaceChildren(g); } if (JSON.parse(localStorage.getItem('sd_tanpa_gerak'))) e.classList.add('diam'); } catch (x) { }
+    try { l = JSON.parse(localStorage.getItem('sd_logo')); if (l && /^data:image\//.test(l.k)) { var g = new Image(); g.alt = ''; g.src = l.k; e.querySelector('.pb-l>span').replaceChildren(g); e.classList.add('gbr'); } if (JSON.parse(localStorage.getItem('sd_tanpa_gerak')) || matchMedia('(prefers-reduced-motion:reduce)').matches) { e.classList.add('diam'); this.LAMA = 1000; this.BATAS = 1800; } } catch (x) { }
     e.addEventListener('click', function () { s.tutup(); }); setTimeout(function () { s.tutup(); }, this.BATAS);
   },
   /** Halaman pertama sudah tergambar. */

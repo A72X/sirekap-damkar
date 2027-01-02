@@ -39,6 +39,31 @@ var BuktiIsi = (function () {
     return m > 0 && skor.filter(function (x) { return x === m; }).length === 1 ? skor.indexOf(m) : -1;
   }
 
+  /* ------------------------------------------------------------ mengisi sendiri dari pasangan sebelumnya (v3.32)
+     ingat = {milik: [[judul, jenis, id RHK, bunyi RHK, berapa kali]], umum: [...]} dari bukti.ingat, yang terbaru di atas. */
+  function polos(t) { return (String(t || '').toLowerCase().replace(/\b(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|senin|selasa|rabu|kamis|jumat|sabtu|minggu|laporan|kegiatan|tanggal|tahun|bulan|hari)\b/g, ' ').match(/[a-z\u00c0-\u024f]+/g) || []).join(' '); }
+  /** 0 sampai 1: seberapa sama kata dua judul, tanpa melihat angka dan tanggalnya. */
+  function mirip(a, b) { var x = Object.keys(kata(a)).filter(function (k) { return k.charAt(0) !== '#'; }), y = kata(b), ny = Object.keys(y).filter(function (k) { return k.charAt(0) !== '#'; }).length, n; if (!x.length || !ny) return 0; n = x.filter(function (k) { return y[k]; }).length; return n / (x.length + ny - n); }
+  /** Judul laporan ini dulu masuk ke RHK mana. {r: nomor RHK atau -1, dari: 'ingat' | 'umum' | 'kata' | ''} */
+  function pasangan(lap, R, ingat) {
+    var j = polos(lap.judul), no = {}, hasil = null, ke = function (x) { var i = no['i' + x[2]]; if (x[2] && i !== undefined && polos(R[i].t) === polos(x[3])) return i; i = no['t' + polos(x[3])]; return i === undefined ? -1 : i; };
+    R.forEach(function (r, i) { if (r.lama) return; no['i' + r.i] = i; var t = 't' + polos(r.t); if (no[t] === undefined) no[t] = i; }); ingat = ingat || {};
+    [['milik', 'ingat'], ['umum', 'umum']].some(function (q) {
+      var a = (ingat[q[0]] || []).map(function (x) { return { x: x, r: ke(x) }; }).filter(function (o) { return o.r > -1; }), b, m = 0, js = {}, k; if (!a.length) return false;
+      b = j ? a.filter(function (o) { return polos(o.x[0]) === j; }) : []; if (b.length) { if (q[0] === 'umum') b.sort(function (u, v) { return v.x[4] - u.x[4]; }); hasil = { r: b[0].r, dari: q[1] }; return true; }          // milik sendiri: yang terbaru menang; dari anggota lain: yang paling sering
+      b = null; a.forEach(function (o) { var s = mirip(o.x[0], lap.judul); if (s > m) { m = s; b = o; } }); if (b && m >= .6) { hasil = { r: b.r, dari: q[1] }; return true; }
+      if (q[0] === 'milik' && lap.jenis && polos(lap.jenis) !== j) { a.forEach(function (o) { if (polos(o.x[1]) === polos(lap.jenis)) js[o.r] = (js[o.r] || 0) + o.x[4]; }); k = Object.keys(js); if (k.length === 1 && js[k[0]] > 1) { hasil = { r: +k[0], dari: q[1] }; return true; } } return false;
+    });
+    if (hasil) return hasil; var s = saran([lap.judul, lap.jenis, lap.gol, lap.ur].join(' '), R); return { r: s, dari: s < 0 ? '' : 'kata' };
+  }
+  /** Semua foto dan berkas yang belum masuk RHK mana pun dimasukkan sendiri. sisa = yang tidak dikenali, dikelompokkan per laporan. */
+  function otomatis(W, I, per, R, ingat) {
+    var pk = dipakai(W), bu = {}, klp = {}, urut = [], h = { n: 0, ingat: 0, umum: 0, kata: 0, sisa: [] }; W.buang.forEach(function (g) { bu[g] = 1; });
+    Object.keys(I).forEach(function (g) { if (pk[g] || bu[g]) return; var x = I[g], l = x.lap, k = l ? l.id : 'x' + g; if (!klp[k]) { klp[k] = { id: k, lap: l || { judul: x.n || '', jenis: '', gol: '', ur: '' }, tgl: x.tgl || '', g: [], berkas: !l }; urut.push(k); } klp[k].g.push(g); });
+    urut.forEach(function (k) { var o = klp[k], p = R.length ? pasangan(o.lap, R, ingat) : { r: -1 }; if (p.r < 0) { h.sisa.push(o); return; } masuk(W, I, per, R[p.r].i, o.g); h.n += o.g.length; h[p.dari] += o.g.length; });
+    h.sisa.sort(function (a, b) { return a.tgl < b.tgl ? -1 : a.tgl > b.tgl ? 1 : 0; }); return h;
+  }
+
   /* ------------------------------------------------------------ kalimat dan keterangan */
   /** I = {id: {tgl, yakin, ket, lap, n, e, srt}} semua foto dan berkas. per = yyyy-mm atau yyyy-mm-dd. */
   function tanggal(W, I, per, g) { var x = I[g] || {}, t = (W.tg || {})[g]; if (t) return { t: t, y: 1 }; if (!x.tgl) return { t: per.length > 7 ? per : '', y: per.length > 7 ? 1 : 0 }; return { t: x.tgl, y: x.yakin || (W.op || {}).yakin ? 1 : 0 }; }
@@ -117,6 +142,6 @@ var BuktiIsi = (function () {
   /** Pekerjaan harian digabung menjadi susunan bulanan. Yang sudah dipakai di bulanan tidak dimasukkan dua kali. */
   function gabungHarian(W, hr) { var n = 0; hr.forEach(function (h) { var D = rapi(h.isi), pk = dipakai(W); D.keg.forEach(function (k) { k.f = k.f.filter(function (f) { return !pk[f.g]; }); k.d = k.d.filter(function (f) { return !pk[f.g]; }); if (!k.f.length && !k.d.length) return; k.i = idKeg(W); W.keg.push(k); k.f.concat(k.d).forEach(function (f) { ['tg', 'srt'].forEach(function (o) { if (D[o][f.g] !== undefined && W[o][f.g] === undefined) W[o][f.g] = D[o][f.g]; }); }); n++; }); D.rh.forEach(function (r) { if (!W.rh.some(function (x) { return x.i === r.i; })) W.rh.push(r); }); }); return n; }
 
-  return { BULAN: BULAN, tglP: tglP, tglHari: tglHari, tglS: tglS, hari: hari, dua: dua, namaDari: namaDari, saran: saran, tanggal: tanggal, penuh: penuh, namaKeg: namaKeg, namaDok: namaDok, kalimat: kalimat, ketFoto: ketFoto, kosong: kosong, rapi: rapi, dipakai: dipakai, masuk: masuk, keluar: keluar, satukan: satukan, pisahLaporan: pisahLaporan, cocokkan: cocokkan, rencana: rencana, gabungHarian: gabungHarian, labelPer: labelPer, PDFKAN: PDFKAN, idKeg: idKeg, urutFoto: urutFoto, potongKata: potongKata };
+  return { BULAN: BULAN, tglP: tglP, tglHari: tglHari, tglS: tglS, hari: hari, dua: dua, namaDari: namaDari, saran: saran, pasangan: pasangan, otomatis: otomatis, tanggal: tanggal, penuh: penuh, namaKeg: namaKeg, namaDok: namaDok, kalimat: kalimat, ketFoto: ketFoto, kosong: kosong, rapi: rapi, dipakai: dipakai, masuk: masuk, keluar: keluar, satukan: satukan, pisahLaporan: pisahLaporan, cocokkan: cocokkan, rencana: rencana, gabungHarian: gabungHarian, labelPer: labelPer, PDFKAN: PDFKAN, idKeg: idKeg, urutFoto: urutFoto, potongKata: potongKata };
 })();
 if (typeof module !== 'undefined') module.exports = BuktiIsi;

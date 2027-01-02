@@ -41,3 +41,18 @@ Halaman['bukti-isi'] = {
   pergi: function () { if (window.BuktiSkp) BuktiSkp.pergi(); },
   aksi: { x: function (b, c, e) { BuktiSkp.tekan(b.dataset.x, b, e); } }
 };
+/* Beberapa anggota sekaligus (v3.32): foto masuk ke RHK menurut pekerjaan sebelumnya, PDF tersimpan ke folder masing-masing. */
+Halaman['bukti-massal'] = {
+  admin: true, versi: '3.32.0', anak: 'bukti', judul: 'Beberapa Anggota Sekaligus', sub: 'PDF bukti dukung ke folder masing-masing', tanpaSegar: true,
+  render: function (c) { return muatBukti().then(function () { return muatAdmin('bukti-massal'); }).then(function () { return BuktiMassal.buka(c); }); },
+  siap: function (c) { if (window.BuktiMassal) BuktiMassal.siap(c); },
+  pergi: function () { if (window.BuktiMassal) BuktiMassal.pergi(); },
+  aksi: { x: function (b) { BuktiMassal.tekan(b.dataset.x, b); } }
+};
+/* Papan Kelengkapan SKP (v3.32): siapa yang belum lengkap centang, foto, RHK, atau PDF-nya. */
+Halaman.papan = {
+  admin: true, versi: '3.32.0', judul: 'Papan Kelengkapan SKP', sub: 'Centang, foto, RHK, dan PDF tiap anggota', tanpaSegar: true,
+  render: function (c) { return muatAdmin('papan').then(function () { return PapanSkp.gambar(c); }); },
+  siap: function (c) { PapanSkp.siap(c); },
+  aksi: { x: function (b, c) { PapanSkp.tekan(b.dataset.x, b, c); } }
+};

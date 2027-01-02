@@ -73,9 +73,23 @@ Adegan.kosong = function (s, ikon) { return this.S[s] && !Gerak.hemat() ? this.h
 
 /* ------------------------------------------------------------ jalur truk: datang, memadamkan api kecil, lalu berangkat lagi */
 var Jalur = {
+  /** Di Dashboard jalannya menjadi kota yang mengikuti jam di HP (v3.33): warna langit, letak matahari atau bulan, lampu gedung, lampu jalan. */
+  waktu: function (d) { d = d || new Date(); var j = d.getHours() + d.getMinutes() / 60, malam = j < 5 || j >= 18, p = Math.max(0, Math.min(1, malam ? ((j < 5 ? j + 24 : j) - 18) / 11 : (j - 5) / 13)); return { k: malam ? 'malam' : j < 11 ? 'pagi' : j < 15 ? 'siang' : 'sore', x: Math.round(24 + p * 62), y: Math.round(64 - Math.sin(p * Math.PI) * 58) }; },
+  salam: function (d) { var j = (d || new Date()).getHours(); return 'Selamat ' + (j < 4 || j >= 18 ? 'malam' : j < 11 ? 'pagi' : j < 15 ? 'siang' : 'sore'); },
+  /** Aplikasi dibuka lagi beberapa jam kemudian: langit dan salamnya ikut berganti tanpa menggambar ulang halaman. */
+  jam: function () { var w = this.waktu(), s = this.salam(); $$('.jln.kota').forEach(function (e) { ['pagi', 'siang', 'sore', 'malam'].forEach(function (k) { e.classList.toggle(k, k === w.k); }); e.style.setProperty('--x', w.x + '%'); e.style.setProperty('--y', w.y + 'px'); }); $$('[data-salam]').forEach(function (e) { e.textContent = s + ','; }); },
+  kota: function () {
+    var w = this.waktu(), lampu = '<svg viewBox="0 0 44 62" fill="none"><path class="jln-sr" d="M10 7-8 61H34Z" fill="#FFE9A8"/><path d="M24 62V12Q24 5 11 5" stroke="#111844" stroke-width="3" stroke-linecap="round"/><circle class="jln-sr b" cx="10" cy="6" r="4" fill="#FFF3C4"/></svg>', awan = '<path d="M4 20a7 7 0 0 1 3-13 11 11 0 0 1 20-2 9 9 0 0 1 13 6 5 5 0 0 1 1 9Z"/>';
+    return { buka: '<div class="jln kota ' + w.k + '" style="--x:' + w.x + '%;--y:' + w.y + 'px;--t:-', isi: '<svg class="jln-bt" viewBox="0 0 340 60" preserveAspectRatio="xMidYMin slice" fill="#fff"><g><circle cx="96" cy="14" r="1.300"/><circle cx="176" cy="30" r="1.200"/><circle cx="232" cy="9" r="1.500"/><circle cx="318" cy="36" r="1.300"/><circle cx="26" cy="9" r="1.100"/></g><g class="b"><circle cx="130" cy="38" r="1.100"/><circle cx="204" cy="16" r="1.100"/><circle cx="276" cy="22" r="1.400"/><circle cx="62" cy="28" r="1.200"/></g></svg>' +
+      '<svg class="jln-c" viewBox="0 0 60 60"><g class="m"><circle cx="30" cy="30" r="29" fill="#FFE08A" fill-opacity=".3"/><circle cx="30" cy="30" r="21" fill="#FFE08A" fill-opacity=".45"/><circle cx="30" cy="30" r="13" fill="#FFD34D"/></g><g class="l"><circle cx="30" cy="30" r="20" fill="#FFF6D6" fill-opacity=".13"/><circle cx="30" cy="30" r="12" fill="#FFF6D6"/><g fill="#E3D6A6"><circle cx="26" cy="27" r="2.600"/><circle cx="34" cy="34" r="2"/><circle cx="33" cy="25" r="1.300"/></g></g></svg>' +
+      '<svg class="jln-aw" viewBox="0 0 48 22" fill="#fff">' + awan + '</svg><svg class="jln-aw b" viewBox="0 0 48 22" fill="#fff">' + awan + '</svg><i class="jln-k jh"></i><i class="jln-k"></i><i class="jln-j"></i><i class="jln-ja"></i>' +
+      '<svg class="jln-ps" viewBox="0 0 78 92" fill="none"><path d="M54 30V9H69V30Z" fill="#C81E1E"/><path d="M51 10H72L61.500 0Z" fill="#8F1414"/><path d="M58 15H65V22H58Z" fill="#FFD86B"/><path d="M3 92V38H75V92Z" fill="#C81E1E"/><path d="M0 39H78L70 28H8Z" fill="#8F1414"/><path d="M14 54H64V92H14Z" fill="#1A1030"/><text x="39" y="49.500" text-anchor="middle" font-family="Poppins,sans-serif" font-weight="700" font-size="7.600" letter-spacing=".3" fill="#fff">POS DAMKAR</text></svg><span class="jln-pt"></span>' +
+      '<span class="jln-lp">' + lampu + lampu + lampu + '</span>' };
+  },
   html: function (k) {
     this.padam = 0; var j = new Date().getHours(), malam = j < 5 || j >= 18, q = Router.seq; if (this.q !== q) { this.q = q; this.t0 = Date.now(); }          // digambar ulang diam-diam: truknya melanjutkan, tidak mulai lagi
-    return '<div class="jln ' + (k || '') + (malam ? ' malam' : '') + '" style="--t:-' + (Date.now() - this.t0) % 16000 + 'ms" aria-hidden="true"><i class="jln-k"></i><svg class="jln-c" viewBox="0 0 60 30">' + (malam ? '<path d="M17 4a10 10 0 1 0 9 14A9 9 0 0 1 17 4Z" fill="#FFF3C4"/><g class="jln-b" fill="#fff"><circle cx="36" cy="8" r="1.300"/><circle cx="48" cy="16" r="1"/><circle cx="43" cy="4" r=".9"/></g>' : '<circle cx="17" cy="14" r="8" fill="#FFD27F"/><path class="jln-a" d="M30 22a5 5 0 0 1 3-9 7 7 0 0 1 13 1 4.500 4.500 0 0 1 2 8Z" fill="#fff" fill-opacity=".55"/>') + '</svg>' + (this.tambah ? this.tambah(malam) : '') +
+    var kt = k ? null : this.kota();
+    return (kt ? kt.buka : '<div class="jln ' + k + (malam ? ' malam' : '') + '" style="--t:-') + (Date.now() - this.t0) % 16000 + 'ms" aria-hidden="true">' + (kt ? kt.isi : '<i class="jln-k"></i><svg class="jln-c" viewBox="0 0 60 30">' + (malam ? '<path d="M17 4a10 10 0 1 0 9 14A9 9 0 0 1 17 4Z" fill="#FFF3C4"/><g class="jln-b" fill="#fff"><circle cx="36" cy="8" r="1.300"/><circle cx="48" cy="16" r="1"/><circle cx="43" cy="4" r=".9"/></g>' : '<circle cx="17" cy="14" r="8" fill="#FFD27F"/><path class="jln-a" d="M30 22a5 5 0 0 1 3-9 7 7 0 0 1 13 1 4.500 4.500 0 0 1 2 8Z" fill="#fff" fill-opacity=".55"/>') + '</svg>') + (this.tambah ? this.tambah(malam, !!kt) : '') +
       '<div class="jln-api jln-n"><svg viewBox="0 0 40 46">' + API_K + '</svg></div><svg class="jln-u" viewBox="0 0 40 46" fill="#fff"><circle cx="13" cy="32" r="5"/><circle cx="23" cy="26" r="7"/><circle cx="31" cy="34" r="4.500"/></svg>' +
       '<div class="jln-t"><svg viewBox="0 0 200 96" fill="none">' + TRUK + '<g class="jln-air"><path class="ad-air a1" d="M147 16C190 -14 250 6 286 66" stroke="#8ED2FF" stroke-width="7" stroke-linecap="round"/><path class="ad-air a2" d="M147 17C188 -6 244 12 276 70" stroke="#fff" stroke-width="3.500" stroke-linecap="round"/></g></svg></div><i class="jln-g"></i>' + (bacaL('jln_tahu', 0) || Gerak.hemat() ? '' : '<b class="jln-h">Ketuk jalan ini</b>') + '</div>';
   },
@@ -99,7 +113,7 @@ var Gerak = {
   atur: function (nyala) { simpanL('tanpa_gerak', nyala ? null : 1); this.pasang(); },
   hemat: function () { return this.mati() || matchMedia('(prefers-reduced-motion:reduce)').matches; }
 };
-Gerak.pasang();
+Gerak.pasang(); document.addEventListener('visibilitychange', function () { if (!document.hidden) Jalur.jam(); });
 document.addEventListener('click', function (e) {
   if (!e.detail) return; var jl = e.target.closest && e.target.closest('.jln'); if (jl && !Gerak.hemat()) return Jalur.ketuk(jl, e.clientX);
   var b = e.target.closest && e.target.closest('.fab,.btn.hijau,.btn.utama-b,.sapa .btn,.ubin,.mc-g a,.sp-s a'); if (!b || b.disabled || b.classList.contains('sibuk') || Gerak.hemat()) return;

@@ -34,7 +34,7 @@ var KunciAtur = {
   /** Setiap tombol langsung berlaku. Jawaban server sudah berisi keadaan terbaru. */
   jalan: function (b, aksi, p, pesan) {
     var s = this, l = this.l; if (b.classList.contains('sibuk')) return; b.classList.add('sibuk'); return T(aksi, p).then(function (d) {
-      s.d = d; s.beri = false; if (s.l === l && l.el.isConnected) s.gambar(); roti(pesan, 'ok'); Kunci.pasang(s.ringkas(d)); Sesi.segarkan(true);
+      s.d = d; s.beri = false; if (s.l === l && l.el.isConnected) s.gambar(); roti(pesan, 'ok'); if (/^Folder \d{4} (terbuka|dibuka)/.test(pesan)) Hidup.main('gembok', p.tahun); Kunci.pasang(s.ringkas(d)); Sesi.segarkan(true);
     }, function (e) { b.classList.remove('sibuk'); roti(e.message, 'err'); if (e.code === 'NOT_FOUND') Q('tahun.kunci', {}, { paksa: true }).then(function (d) { s.d = d; if (l.el.isConnected) s.gambar(); }, function () { }); });
   },
   ringkas: function (d) { return d.tahun.map(function (x) { var n = function (a) { return a.filter(function (y) { return y[2] === x.t; }).length; }; return { t: x.t, k: x.k, x: n(d.izin), m: n(d.minta) }; }); },

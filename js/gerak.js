@@ -84,7 +84,7 @@ document.addEventListener('click', function (e) {
   ];
   Jalur.lalu = 0;
   /** Bagian langit dan jalur seberang. Digambar di belakang truk utama. */
-  Jalur.tambah = function (malam) { var b = '<path d="M0 6Q4 0 8 6 12 0 16 6" stroke="#fff" stroke-width="1.800" fill="none" stroke-linecap="round"/>'; return (malam ? '<i class="jln-bj"></i><i class="jln-j"></i>' : '<svg class="jln-br" viewBox="0 0 60 26" aria-hidden="true"><g>' + b + '</g><g transform="translate(24 9) scale(.8)">' + b + '</g><g transform="translate(42 1) scale(.62)">' + b + '</g></svg>') + '<div class="jln-l"><svg viewBox="0 0 100 56" fill="none">' + this.LAIN[this.lalu % this.LAIN.length] + '</svg></div>'; };
+  Jalur.tambah = function (malam, kota) { var b = '<path d="M0 6Q4 0 8 6 12 0 16 6" stroke="#fff" stroke-width="1.800" fill="none" stroke-linecap="round"/>'; return (malam ? '<i class="jln-bj"></i>' + (kota ? '' : '<i class="jln-j"></i>') : '<svg class="jln-br" viewBox="0 0 60 26" aria-hidden="true"><g>' + b + '</g><g transform="translate(24 9) scale(.8)">' + b + '</g><g transform="translate(42 1) scale(.62)">' + b + '</g></svg>') + '<div class="jln-l"><svg viewBox="0 0 100 56" fill="none">' + this.LAIN[this.lalu % this.LAIN.length] + '</svg></div>'; };
   document.addEventListener('animationiteration', function (e) { if (e.animationName !== 'seberang') return; var s = $('svg', e.target); if (s) s.innerHTML = Jalur.LAIN[++Jalur.lalu % Jalur.LAIN.length]; }, { passive: true });
 })();
 
@@ -106,9 +106,9 @@ document.addEventListener('click', function (e) {
 })();
 
 /* ------------------------------------------------------------ adegan tambahan diambil setelah halaman pertama tenang, supaya pembukaan tetap cepat */
-Adegan.ambil = function () { return this._a = this._a || muatSkrip('js/adegan.js?v=' + VERSI).catch(function () { Adegan._a = null; }); };
+Adegan.ambil = function () { return this._a = this._a || muatSkrip('js/adegan.js?v=' + VERSI).then(function () { return window.Hidup ? Promise.all([muatSkrip('js/adegan-kerja.js?v=' + VERSI), muatSkrip('js/hidup-dua.js?v=' + VERSI)]) : null; }).catch(function () { Adegan._a = null; }); };
 document.addEventListener('halaman', function mulai() { document.removeEventListener('halaman', mulai); setTimeout(function () { if (!Gerak.hemat()) Adegan.ambil(); }, 1400); });
 Umum['lihat-gerak'] = function () {
-  Adegan.ambil().then(function () { var a = [['', 'Menyemprot api'], ['truk', 'Meluncur ke lokasi'], ['heli', 'Helikopter air'], ['tangga', 'Naik tangga'], ['apar', 'Memakai APAR'], ['hidran', 'Hidran riang'], ['kapal', 'Kapal pemadam'], ['kucing', 'Menolong kucing'], ['kamera', 'Memotret kegiatan'], ['pos', 'Pos siaga']].concat(Adegan.BARU || []);
+  Adegan.ambil().then(function () { var a = [['', 'Menyemprot api'], ['truk', 'Meluncur ke lokasi'], ['heli', 'Helikopter air'], ['tangga', 'Naik tangga'], ['apar', 'Memakai APAR'], ['hidran', 'Hidran riang'], ['kapal', 'Kapal pemadam'], ['kucing', 'Menolong kucing'], ['kamera', 'Memotret kegiatan'], ['pos', 'Pos siaga']].concat(Adegan.BARU || [], Adegan.KERJA || [], Adegan.DUA || []);
     lembar({ judul: 'Animasi pemadam', lebar: 1, fokus: false, isi: '<p class="ket" style="margin-bottom:12px">' + a.length + ' adegan ini bergantian saat aplikasi memuat data atau saat halaman masih kosong.</p><div class="ag-g">' + a.map(function (x) { return '<figure>' + Adegan.html('ksg', '', x[0]) + '<figcaption>' + x[1] + '</figcaption></figure>'; }).join('') + '</div>', siap: function (l) { if (!window.IntersectionObserver) return; var o = new IntersectionObserver(function (r) { r.forEach(function (x) { x.target.classList.toggle('diam', !x.isIntersecting); }); }, { root: l.badan }); $$('.ag-g figure', l.badan).forEach(function (f) { o.observe(f); }); } }); });
 };
